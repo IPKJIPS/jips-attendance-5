@@ -1,0 +1,1863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IPK JIPS Attendance System | PDRM</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+    <style>
+        :root {
+            --pdrm-blue:   #001f3f;
+            --pdrm-dark:   #000814;
+            --pdrm-silver: #c0c0c0;
+            --pdrm-gold:   #ffd700;
+            --pdrm-cyan:   #00d4ff;
+            --pdrm-red:    #ff0040;
+            --pdrm-green:  #00ff88;
+            --pdrm-orange: #ff8c00;
+            --glass-bg:    rgba(0, 31, 63, 0.85);
+            --glass-border:rgba(192, 192, 192, 0.3);
+        }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family:'Rajdhani',sans-serif; background:var(--pdrm-dark); min-height:100vh; overflow-x:hidden; color:#fff; }
+
+        .bg-animation { position:fixed; top:0; left:0; width:100%; height:100%; z-index:-1;
+            background:linear-gradient(135deg,#000814 0%,#001f3f 50%,#000814 100%); }
+        .bg-animation::before { content:''; position:absolute; top:0; left:0; width:100%; height:100%;
+            background-image:linear-gradient(rgba(0,212,255,0.03) 1px,transparent 1px),
+                              linear-gradient(90deg,rgba(0,212,255,0.03) 1px,transparent 1px);
+            background-size:50px 50px; animation:gridMove 20s linear infinite; }
+        @keyframes gridMove { 0%{transform:translate(0,0);} 100%{transform:translate(50px,50px);} }
+
+        .particles { position:fixed; top:0; left:0; width:100%; height:100%; z-index:-1; overflow:hidden; }
+        .particle  { position:absolute; width:2px; height:2px; background:var(--pdrm-cyan); border-radius:50%; opacity:0.5; animation:float 15s infinite; }
+        @keyframes float { 0%,100%{transform:translateY(100vh) rotate(0deg);opacity:0;} 10%{opacity:0.5;} 90%{opacity:0.5;} }
+
+        .scan-line { position:fixed; top:0; left:0; width:100%; height:2px;
+            background:linear-gradient(90deg,transparent,var(--pdrm-cyan),transparent);
+            z-index:1000; animation:scan 4s linear infinite; opacity:0.6; }
+        @keyframes scan { 0%{transform:translateY(-100vh);} 100%{transform:translateY(100vh);} }
+
+        /* IT CORNER */
+        .it-corner { position:fixed; top:12px; right:14px; z-index:9999; display:flex; flex-direction:column; align-items:flex-end; gap:5px; pointer-events:none; }
+        .conn-badge { padding:4px 11px; border-radius:20px; font-size:0.72rem; font-weight:700; font-family:'Orbitron',sans-serif; letter-spacing:1px; transition:all 0.5s; pointer-events:none; }
+        .conn-badge.online     { background:rgba(0,255,136,0.18); color:var(--pdrm-green); border:1px solid rgba(0,255,136,0.5); }
+        .conn-badge.offline    { background:rgba(255,0,64,0.18);  color:var(--pdrm-red);   border:1px solid rgba(255,0,64,0.5); }
+        .conn-badge.connecting { background:rgba(255,215,0,0.18); color:var(--pdrm-gold);  border:1px solid rgba(255,215,0,0.5); }
+        .it-watermark { display:flex; flex-direction:column; align-items:center; gap:3px; opacity:0.80; transition:opacity 0.35s; pointer-events:auto; cursor:default; }
+        .it-watermark:hover { opacity:0.92; }
+        .it-watermark img { height:75px; width:auto; display:block; filter:drop-shadow(0 0 8px rgba(0,212,255,0.35)) drop-shadow(0 2px 6px rgba(0,0,0,0.7)); transition:filter 0.35s,transform 0.35s; }
+        .it-watermark:hover img { filter:drop-shadow(0 0 14px rgba(0,212,255,0.75)) drop-shadow(0 2px 8px rgba(0,0,0,0.85)); transform:scale(1.10); }
+        .it-watermark-ring { position:relative; display:inline-flex; align-items:center; justify-content:center; }
+        .it-watermark-ring::after { content:''; position:absolute; inset:-5px; border-radius:50%; border:1px solid transparent; transition:border-color 0.35s,box-shadow 0.35s; }
+        .it-watermark:hover .it-watermark-ring::after { border-color:rgba(0,212,255,0.45); box-shadow:0 0 14px rgba(0,212,255,0.3); }
+        .it-watermark-label { font-family:'Rajdhani',sans-serif; font-size:0.58rem; font-weight:700; color:rgba(200,200,200,0.88); letter-spacing:1.2px; text-transform:uppercase; text-align:center; line-height:1.3; text-shadow:0 1px 5px rgba(0,0,0,0.9); }
+        .it-watermark-label em { display:block; font-style:normal; font-size:0.50rem; color:rgba(0,212,255,0.72); letter-spacing:0.9px; }
+
+        /* CONTAINER & HEADER */
+        .container { max-width:1400px; margin:0 auto; padding:20px; position:relative; z-index:1; }
+        .header { text-align:center; padding:30px 0; }
+        .logo-container { position:relative; display:inline-block; margin-bottom:20px; }
+        .logo-glow { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:200px; height:200px; background:radial-gradient(circle,rgba(0,212,255,0.4) 0%,transparent 70%); border-radius:50%; animation:pulse 2s ease-in-out infinite; }
+        @keyframes pulse { 0%,100%{transform:translate(-50%,-50%) scale(1);opacity:0.5;} 50%{transform:translate(-50%,-50%) scale(1.2);opacity:0.8;} }
+        .logo { width:150px; height:150px; object-fit:contain; position:relative; z-index:1; filter:drop-shadow(0 0 20px rgba(0,212,255,0.6)); }
+        .system-title { font-family:'Orbitron',sans-serif; font-size:2.5rem; font-weight:700; text-transform:uppercase; letter-spacing:4px; background:linear-gradient(135deg,#fff 0%,var(--pdrm-silver) 50%,var(--pdrm-cyan) 100%); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; margin-bottom:10px; }
+        .system-subtitle { font-size:1.2rem; color:var(--pdrm-silver); letter-spacing:2px; text-transform:uppercase; }
+        .live-clock { background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:10px; padding:15px 30px; display:inline-flex; align-items:center; gap:15px; margin-top:20px; backdrop-filter:blur(10px); }
+        .clock-icon { font-size:1.5rem; animation:tick 1s ease-in-out infinite; }
+        @keyframes tick { 0%,100%{transform:scale(1);} 50%{transform:scale(1.1);} }
+        .clock-display { font-family:'Orbitron',monospace; font-size:1.5rem; color:var(--pdrm-cyan); }
+
+        /* CARDS */
+        .card { background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:15px; padding:30px; margin-bottom:30px; backdrop-filter:blur(10px); box-shadow:0 10px 40px rgba(0,0,0,0.5); position:relative; overflow:hidden; animation:cardGlow 3s ease-in-out infinite; }
+        @keyframes cardGlow { 0%,100%{box-shadow:0 10px 40px rgba(0,0,0,.5),0 0 20px rgba(0,212,255,.1);} 50%{box-shadow:0 10px 40px rgba(0,0,0,.5),0 0 40px rgba(0,212,255,.2);} }
+        .card::before { content:''; position:absolute; top:0; left:-100%; width:100%; height:2px; background:linear-gradient(90deg,transparent,var(--pdrm-cyan),transparent); animation:shimmer 3s infinite; }
+        @keyframes shimmer { 0%{left:-100%;} 100%{left:100%;} }
+        .card-title { font-family:'Orbitron',sans-serif; font-size:1.3rem; margin-bottom:20px; display:flex; align-items:center; gap:10px; color:var(--pdrm-cyan); text-transform:uppercase; letter-spacing:2px; }
+
+        /* FORMS */
+        .form-group { margin-bottom:25px; }
+        .form-label { display:block; margin-bottom:8px; font-weight:600; color:var(--pdrm-silver); text-transform:uppercase; letter-spacing:1px; font-size:0.9rem; }
+        .form-input { width:100%; padding:15px 20px; background:rgba(0,0,0,0.3); border:1px solid var(--glass-border); border-radius:8px; color:#fff; font-family:'Rajdhani',sans-serif; font-size:1.1rem; transition:all 0.3s; }
+        .form-input:focus { outline:none; border-color:var(--pdrm-cyan); box-shadow:0 0 20px rgba(0,212,255,0.3); background:rgba(0,212,255,0.05); }
+        select.form-input { cursor:pointer; appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%2300d4ff' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 15px center; }
+        select.form-input option { background:#001f3f; color:#fff; }
+
+        /* BUTTONS */
+        .btn { padding:15px 40px; border:none; border-radius:8px; font-family:'Orbitron',sans-serif; font-size:1rem; font-weight:600; text-transform:uppercase; letter-spacing:2px; cursor:pointer; transition:all 0.3s; }
+        .btn-primary  { background:linear-gradient(135deg,var(--pdrm-cyan),#0099cc); color:#000; }
+        .btn-primary:hover  { transform:translateY(-2px); box-shadow:0 5px 30px rgba(0,212,255,0.6); }
+        .btn-danger   { background:linear-gradient(135deg,var(--pdrm-red),#cc0033); color:#fff; }
+        .btn-danger:hover   { transform:translateY(-2px); box-shadow:0 5px 20px rgba(255,0,64,0.5); }
+        .btn-success  { background:linear-gradient(135deg,var(--pdrm-green),#00cc66); color:#000; }
+        .btn-success:hover  { transform:translateY(-2px); }
+        .btn-secondary{ background:rgba(192,192,192,0.2); color:var(--pdrm-silver); border:1px solid var(--glass-border); }
+        .btn-secondary:hover{ background:rgba(192,192,192,0.3); }
+        .btn-sm { padding:8px 20px; font-size:0.8rem; }
+        .btn-icon { padding:6px 12px; border:none; border-radius:5px; cursor:pointer; font-size:0.85rem; transition:all 0.3s; }
+        .btn-edit   { background:rgba(0,212,255,0.2); color:var(--pdrm-cyan); border:1px solid var(--pdrm-cyan); }
+        .btn-edit:hover   { background:var(--pdrm-cyan); color:#000; }
+        .btn-delete { background:rgba(255,0,64,0.2); color:var(--pdrm-red); border:1px solid var(--pdrm-red); }
+        .btn-delete:hover { background:var(--pdrm-red); color:#fff; }
+        .btn-map { background:rgba(255,140,0,0.2); color:var(--pdrm-orange); border:1px solid var(--pdrm-orange); }
+        .btn-map:hover { background:var(--pdrm-orange); color:#000; }
+
+        /* STATS */
+        .stats-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:20px; margin-bottom:30px; }
+        .stat-card { background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:15px; padding:25px; text-align:center; transition:all 0.3s; animation:cardFloat 4s ease-in-out infinite; }
+        .stat-card:nth-child(2){animation-delay:.5s;} .stat-card:nth-child(3){animation-delay:1s;} .stat-card:nth-child(4){animation-delay:1.5s;}
+        @keyframes cardFloat { 0%,100%{transform:translateY(0);} 50%{transform:translateY(-5px);} }
+        .stat-card:hover{transform:translateY(-5px) scale(1.02);}
+        .stat-icon  { font-size:2.5rem; margin-bottom:15px; display:block; }
+        .stat-value { font-family:'Orbitron',sans-serif; font-size:2.5rem; font-weight:700; margin-bottom:5px; }
+        .stat-label { color:var(--pdrm-silver); text-transform:uppercase; letter-spacing:2px; font-size:0.9rem; }
+        .stat-card.total   { border-color:rgba(0,212,255,0.5); } .stat-card.total   .stat-value{color:var(--pdrm-cyan);}
+        .stat-card.present { border-color:rgba(0,255,136,0.5); } .stat-card.present .stat-value{color:var(--pdrm-green);}
+        .stat-card.absent  { border-color:rgba(255,0,64,0.5);  } .stat-card.absent  .stat-value{color:var(--pdrm-red);}
+        .stat-card.time    { border-color:rgba(255,215,0,0.5);  } .stat-card.time    .stat-value{color:var(--pdrm-gold);font-size:1.8rem;}
+
+        /* TABS */
+        .tabs { display:flex; gap:10px; margin-bottom:30px; flex-wrap:wrap; }
+        .tab-btn { padding:12px 25px; background:rgba(0,0,0,0.3); border:1px solid var(--glass-border); border-radius:8px; color:var(--pdrm-silver); font-family:'Rajdhani',sans-serif; font-size:1rem; font-weight:600; cursor:pointer; transition:all 0.3s; text-transform:uppercase; letter-spacing:1px; }
+        .tab-btn:hover,.tab-btn.active { background:var(--pdrm-cyan); color:#000; border-color:var(--pdrm-cyan); }
+        .tab-content { display:none; }
+        .tab-content.active { display:block; animation:fadeIn 0.5s ease; }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(10px);} to{opacity:1;transform:translateY(0);} }
+
+        /* TABLE */
+        .table-container { overflow-x:auto; border-radius:10px; border:1px solid var(--glass-border); }
+        table { width:100%; border-collapse:collapse; font-size:0.95rem; }
+        thead { background:linear-gradient(135deg,rgba(0,31,63,0.9),rgba(0,20,40,0.9)); }
+        th { padding:15px; text-align:left; font-family:'Orbitron',sans-serif; font-weight:600; text-transform:uppercase; letter-spacing:1px; color:var(--pdrm-cyan); border-bottom:2px solid var(--pdrm-cyan); }
+        td { padding:12px 15px; border-bottom:1px solid var(--glass-border); }
+        tbody tr { transition:all 0.3s; }
+        tbody tr:hover { background:rgba(0,212,255,0.05); }
+
+        /* STATUS BADGES */
+        .status-badge { padding:5px 15px; border-radius:20px; font-size:0.8rem; font-weight:600; text-transform:uppercase; display:inline-block; }
+        .status-present { background:rgba(0,255,136,0.2); color:var(--pdrm-green); border:1px solid var(--pdrm-green); }
+        .status-absent  { background:rgba(255,0,64,0.2);  color:var(--pdrm-red);   border:1px solid var(--pdrm-red); }
+        .status-inside  { background:rgba(0,255,136,0.2); color:var(--pdrm-green); border:1px solid var(--pdrm-green); }
+        .status-outside { background:rgba(255,0,64,0.2);  color:var(--pdrm-red);   border:1px solid var(--pdrm-red); }
+
+        /* GPS BADGE */
+        .gps-badge { padding:4px 10px; border-radius:20px; font-size:0.75rem; font-weight:700; display:inline-flex; align-items:center; gap:5px; cursor:pointer; transition:all 0.2s; }
+        .gps-badge.verified   { background:rgba(0,255,136,0.15); color:var(--pdrm-green); border:1px solid rgba(0,255,136,0.5); }
+        .gps-badge.unverified { background:rgba(255,215,0,0.15); color:var(--pdrm-gold);  border:1px solid rgba(255,215,0,0.5); }
+        .gps-badge:hover { transform:scale(1.05); }
+
+        /* LOCATION BANNER on attendance form */
+        .location-banner { border-radius:12px; padding:18px 20px; margin-bottom:20px; display:flex; align-items:center; gap:14px; border:2px solid; }
+        .location-banner.checking  { background:rgba(255,215,0,0.1);  border-color:rgba(255,215,0,0.5);  color:var(--pdrm-gold); }
+        .location-banner.granted   { background:rgba(0,255,136,0.1);  border-color:rgba(0,255,136,0.5);  color:var(--pdrm-green); }
+        .location-banner.denied    { background:rgba(255,0,64,0.1);   border-color:rgba(255,0,64,0.5);   color:var(--pdrm-red); }
+        .location-banner-icon { font-size:2rem; flex-shrink:0; }
+        .location-banner-text { flex:1; }
+        .location-banner-title { font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; letter-spacing:1px; margin-bottom:4px; }
+        .location-banner-sub { font-size:0.85rem; opacity:0.85; }
+
+        /* GPS LOCATION DISPLAY on form */
+        .gps-info-box { background:rgba(0,212,255,0.07); border:1px solid rgba(0,212,255,0.3); border-radius:10px; padding:14px 18px; margin-bottom:20px; display:none; }
+        .gps-info-box.active { display:block; animation:fadeIn 0.4s ease; }
+        .gps-info-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:0.88rem; }
+        .gps-info-row:last-child { margin-bottom:0; }
+        .gps-info-label { color:var(--pdrm-silver); text-transform:uppercase; letter-spacing:1px; font-size:0.78rem; }
+        .gps-info-value { color:var(--pdrm-cyan); font-family:'Orbitron',monospace; font-size:0.82rem; }
+        .gps-map-link { display:inline-flex; align-items:center; gap:6px; color:var(--pdrm-orange); text-decoration:none; font-size:0.82rem; font-weight:600; transition:color 0.2s; }
+        .gps-map-link:hover { color:#ffb347; }
+
+        /* LOCATION PERMISSION MODAL */
+        .loc-modal-overlay { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.92); backdrop-filter:blur(8px); z-index:5000; display:none; justify-content:center; align-items:center; padding:20px; }
+        .loc-modal-overlay.active { display:flex; animation:modalFadeIn 0.3s ease; }
+        .loc-modal { background:linear-gradient(145deg,#001428,#001f3f); border:2px solid rgba(0,212,255,0.4); border-radius:20px; padding:40px; max-width:460px; width:100%; text-align:center; box-shadow:0 0 60px rgba(0,212,255,0.2),0 20px 60px rgba(0,0,0,0.8); position:relative; overflow:hidden; }
+        .loc-modal::before { content:''; position:absolute; top:0; left:0; width:100%; height:3px; background:linear-gradient(90deg,var(--pdrm-cyan),var(--pdrm-gold),var(--pdrm-red),var(--pdrm-cyan)); background-size:200%; animation:gradientSlide 3s linear infinite; }
+        @keyframes gradientSlide { 0%{background-position:0%} 100%{background-position:200%} }
+        .loc-modal-icon { font-size:5rem; display:block; margin-bottom:16px; animation:locPulse 1.5s ease-in-out infinite; }
+        @keyframes locPulse { 0%,100%{transform:scale(1);filter:drop-shadow(0 0 10px rgba(0,212,255,0.5));} 50%{transform:scale(1.15);filter:drop-shadow(0 0 25px rgba(0,212,255,0.9));} }
+        .loc-modal-title { font-family:'Orbitron',sans-serif; font-size:1.4rem; color:var(--pdrm-cyan); margin-bottom:10px; letter-spacing:2px; }
+        .loc-modal-desc { color:var(--pdrm-silver); font-size:0.98rem; line-height:1.7; margin-bottom:24px; }
+        .loc-modal-warning { background:rgba(255,0,64,0.12); border:1px solid rgba(255,0,64,0.4); border-radius:10px; padding:14px; margin-bottom:24px; color:var(--pdrm-red); font-size:0.88rem; font-weight:600; }
+        .loc-modal-steps { text-align:left; background:rgba(0,0,0,0.3); border-radius:10px; padding:16px 20px; margin-bottom:24px; }
+        .loc-modal-step { display:flex; align-items:flex-start; gap:10px; margin-bottom:10px; font-size:0.88rem; color:var(--pdrm-silver); }
+        .loc-modal-step:last-child { margin-bottom:0; }
+        .step-num { background:var(--pdrm-cyan); color:#000; border-radius:50%; width:20px; height:20px; display:flex; align-items:center; justify-content:center; font-size:0.75rem; font-weight:700; flex-shrink:0; margin-top:1px; }
+
+        /* GEOFENCE REJECTION OVERLAY */
+        .geo-reject-overlay { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.97); backdrop-filter:blur(10px); z-index:7000; display:none; justify-content:center; align-items:center; padding:20px; }
+        .geo-reject-overlay.active { display:flex; animation:modalFadeIn 0.4s ease; }
+        .geo-reject-box { background:linear-gradient(145deg,#1a0005,#2d000d); border:2px solid var(--pdrm-red); border-radius:20px; padding:44px 36px; max-width:500px; width:100%; text-align:center; box-shadow:0 0 80px rgba(255,0,64,0.3),0 20px 60px rgba(0,0,0,0.9); position:relative; overflow:hidden; }
+        .geo-reject-box::before { content:''; position:absolute; top:0; left:0; width:100%; height:3px; background:linear-gradient(90deg,var(--pdrm-red),#ff6633,var(--pdrm-red)); background-size:200%; animation:gradientSlide 2s linear infinite; }
+        .geo-reject-icon { font-size:5rem; display:block; margin-bottom:18px; animation:rejectShake 0.5s ease-in-out 3; }
+        @keyframes rejectShake { 0%,100%{transform:translateX(0);} 25%{transform:translateX(-8px);} 75%{transform:translateX(8px);} }
+        .geo-reject-title { font-family:'Orbitron',sans-serif; font-size:1.3rem; color:var(--pdrm-red); margin-bottom:14px; letter-spacing:2px; text-transform:uppercase; }
+        .geo-reject-policy { background:rgba(255,0,64,0.1); border:1px solid rgba(255,0,64,0.4); border-radius:10px; padding:16px; margin-bottom:18px; color:#fff; font-size:0.92rem; line-height:1.7; text-align:left; }
+        .geo-reject-policy strong { color:var(--pdrm-red); }
+        .geo-reject-distance { background:rgba(0,0,0,0.4); border:1px solid rgba(255,140,0,0.4); border-radius:10px; padding:14px; margin-bottom:22px; }
+        .geo-reject-distance-label { color:var(--pdrm-silver); font-size:0.78rem; text-transform:uppercase; letter-spacing:1px; margin-bottom:6px; }
+        .geo-reject-distance-value { font-family:'Orbitron',sans-serif; font-size:1.4rem; color:var(--pdrm-orange); font-weight:700; }
+        .geo-reject-note { color:rgba(192,192,192,0.6); font-size:0.78rem; margin-top:6px; }
+        .geo-reject-btn { width:100%; padding:14px; background:linear-gradient(135deg,#cc0033,#880022); border:none; border-radius:10px; color:#fff; font-family:'Orbitron',sans-serif; font-size:0.9rem; font-weight:700; letter-spacing:2px; cursor:pointer; text-transform:uppercase; transition:all 0.3s; margin-bottom:10px; }
+        .geo-reject-btn:hover { transform:translateY(-2px); box-shadow:0 5px 20px rgba(255,0,64,0.5); }
+
+        /* ADMIN LOCATION POPUP */
+        .loc-popup-overlay { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(6px); z-index:4000; display:none; justify-content:center; align-items:center; padding:20px; }
+        .loc-popup-overlay.active { display:flex; animation:modalFadeIn 0.3s ease; }
+        .loc-popup { background:var(--glass-bg); border:1px solid rgba(0,212,255,0.4); border-radius:18px; padding:30px; max-width:520px; width:100%; box-shadow:0 20px 60px rgba(0,0,0,0.8); max-height:90vh; overflow-y:auto; }
+        .loc-popup-title { font-family:'Orbitron',sans-serif; font-size:1.1rem; color:var(--pdrm-cyan); margin-bottom:18px; letter-spacing:1px; }
+        .loc-popup-row { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--glass-border); font-size:0.9rem; }
+        .loc-popup-row:last-of-type { border-bottom:none; }
+        .loc-popup-key { color:var(--pdrm-silver); text-transform:uppercase; letter-spacing:1px; font-size:0.78rem; }
+        .loc-popup-val { color:#fff; font-weight:600; text-align:right; max-width:65%; word-break:break-all; }
+        .loc-popup-map-btn { display:block; width:100%; margin-top:18px; padding:12px; background:linear-gradient(135deg,var(--pdrm-orange),#cc6600); color:#fff; border:none; border-radius:8px; font-family:'Orbitron',sans-serif; font-size:0.85rem; font-weight:700; letter-spacing:2px; cursor:pointer; transition:all 0.3s; text-decoration:none; text-align:center; text-transform:uppercase; }
+        .loc-popup-map-btn:hover { transform:translateY(-2px); box-shadow:0 5px 20px rgba(255,140,0,0.5); }
+        .loc-popup-close { margin-top:12px; width:100%; padding:10px; background:rgba(192,192,192,0.15); border:1px solid var(--glass-border); border-radius:8px; color:var(--pdrm-silver); font-family:'Rajdhani',sans-serif; font-size:0.95rem; cursor:pointer; transition:all 0.3s; }
+        .loc-popup-close:hover { background:rgba(192,192,192,0.25); }
+
+        /* CALENDAR */
+        .calendar-nav { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
+        .calendar-nav-title { font-family:'Orbitron',sans-serif; font-size:1.2rem; color:var(--pdrm-cyan); letter-spacing:2px; }
+        .calendar-nav-btn { background:rgba(0,212,255,0.1); border:1px solid var(--pdrm-cyan); color:var(--pdrm-cyan); border-radius:8px; padding:8px 18px; cursor:pointer; font-family:'Rajdhani',sans-serif; font-size:1rem; font-weight:600; transition:all 0.2s; }
+        .calendar-nav-btn:hover { background:var(--pdrm-cyan); color:#000; }
+        .calendar-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; }
+        .calendar-day-header { text-align:center; font-family:'Orbitron',sans-serif; font-size:0.7rem; color:var(--pdrm-silver); padding:8px 4px; text-transform:uppercase; letter-spacing:1px; }
+        .calendar-day { text-align:center; padding:10px 4px; border-radius:8px; cursor:default; font-size:0.95rem; font-weight:500; min-height:42px; display:flex; align-items:center; justify-content:center; transition:all 0.2s; }
+        .calendar-day.empty  { background:transparent; }
+        .calendar-day.no-record { background:rgba(255,255,255,0.03); color:rgba(255,255,255,0.3); }
+        .calendar-day.has-record { background:rgba(0,212,255,0.12); border:1px solid rgba(0,212,255,0.5); color:var(--pdrm-cyan); cursor:pointer; font-weight:700; }
+        .calendar-day.has-record:hover { background:rgba(0,212,255,0.3); transform:scale(1.08); }
+        .calendar-day.today { outline:2px solid var(--pdrm-gold); }
+        .calendar-day.selected { background:var(--pdrm-cyan)!important; color:#000!important; border-color:var(--pdrm-cyan)!important; }
+
+        .record-panel { display:none; }
+        .record-panel.active { display:block; animation:fadeIn 0.4s ease; }
+        .record-panel-title { font-family:'Orbitron',sans-serif; font-size:1.1rem; color:var(--pdrm-gold); margin-bottom:20px; letter-spacing:2px; text-transform:uppercase; }
+        .record-section-title { font-family:'Rajdhani',sans-serif; font-size:1rem; font-weight:700; text-transform:uppercase; letter-spacing:2px; margin:15px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--glass-border); }
+        .record-section-title.present { color:var(--pdrm-green); }
+        .record-section-title.absent  { color:var(--pdrm-red); }
+        .export-row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px; }
+
+        /* MODALS */
+        .modal-overlay { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); backdrop-filter:blur(5px); z-index:2000; display:none; justify-content:center; align-items:center; padding:20px; }
+        .modal-overlay.active { display:flex; animation:modalFadeIn 0.3s ease; }
+        @keyframes modalFadeIn { from{opacity:0;} to{opacity:1;} }
+        .modal { background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:15px; padding:30px; max-width:500px; width:100%; box-shadow:0 20px 60px rgba(0,0,0,0.8); animation:modalSlideIn 0.3s ease; max-height:90vh; overflow-y:auto; }
+        @keyframes modalSlideIn { from{transform:translateY(-50px);opacity:0;} to{transform:translateY(0);opacity:1;} }
+        .modal-title { font-family:'Orbitron',sans-serif; font-size:1.3rem; margin-bottom:20px; color:var(--pdrm-cyan); }
+        .modal-actions { display:flex; gap:10px; margin-top:25px; justify-content:flex-end; }
+
+        /* SUCCESS */
+        .success-message { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:var(--glass-bg); border:2px solid var(--pdrm-green); border-radius:15px; padding:40px; text-align:center; z-index:3000; display:none; box-shadow:0 0 60px rgba(0,255,136,0.3); max-width:420px; width:90%; }
+        .success-message.active { display:block; animation:successPulse 0.5s ease; }
+        @keyframes successPulse { 0%{transform:translate(-50%,-50%) scale(0.8);opacity:0;} 50%{transform:translate(-50%,-50%) scale(1.05);} 100%{transform:translate(-50%,-50%) scale(1);opacity:1;} }
+        .success-icon  { font-size:4rem; margin-bottom:20px; display:block; }
+        .success-title { font-family:'Orbitron',sans-serif; font-size:1.5rem; color:var(--pdrm-green); margin-bottom:15px; }
+        .success-details { color:var(--pdrm-silver); font-size:1.1rem; }
+
+        /* LOGIN */
+        .login-container { min-height:100vh; display:flex; justify-content:center; align-items:center; padding:20px; }
+        .login-card { background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:20px; padding:50px; max-width:450px; width:100%; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,0.8); position:relative; overflow:hidden; }
+        .login-card::before { content:''; position:absolute; top:0; left:0; width:100%; height:3px; background:linear-gradient(90deg,var(--pdrm-cyan),var(--pdrm-gold),var(--pdrm-cyan)); }
+        .security-icon { font-size:4rem; margin-bottom:20px; display:block; animation:securityPulse 2s ease-in-out infinite; }
+        @keyframes securityPulse { 0%,100%{transform:scale(1);filter:drop-shadow(0 0 10px rgba(0,212,255,0.5));} 50%{transform:scale(1.1);filter:drop-shadow(0 0 20px rgba(0,212,255,0.8));} }
+        .login-title    { font-family:'Orbitron',sans-serif; font-size:1.8rem; margin-bottom:10px; color:var(--pdrm-cyan); }
+        .login-subtitle { color:var(--pdrm-silver); margin-bottom:30px; font-size:0.95rem; }
+        .password-input-wrapper { position:relative; }
+        .toggle-password { position:absolute; right:15px; top:50%; transform:translateY(-50%); cursor:pointer; color:var(--pdrm-silver); }
+
+        .page-section { display:none; }
+        .page-section.active { display:block; animation:pageFadeIn 0.5s ease; }
+        @keyframes pageFadeIn { from{opacity:0;transform:translateY(20px);} to{opacity:1;transform:translateY(0);} }
+
+        .empty-state { text-align:center; padding:50px 20px; }
+        .empty-state-icon  { font-size:4rem; margin-bottom:20px; opacity:0.5; }
+        .empty-state-title { font-family:'Orbitron',sans-serif; font-size:1.2rem; color:var(--pdrm-silver); margin-bottom:10px; text-transform:uppercase; letter-spacing:2px; }
+        .empty-state-desc  { color:rgba(192,192,192,0.6); font-size:0.95rem; }
+
+        .add-staff-btn { margin-bottom:20px; }
+        .live-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--pdrm-green); margin-right:6px; animation:livePulse 1.5s ease-in-out infinite; }
+        @keyframes livePulse { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:0.4;transform:scale(1.5);} }
+        .action-btns { display:flex; gap:5px; flex-wrap:wrap; }
+        .search-bar { display:flex; gap:10px; margin-bottom:20px; flex-wrap:wrap; align-items:center; }
+        .search-bar .form-input { margin:0; flex:1; min-width:180px; padding:10px 15px; font-size:0.95rem; }
+        .search-bar select.form-input { flex:0 0 200px; }
+
+        /* GPS ACCURACY INDICATOR */
+        .accuracy-indicator { display:inline-flex; align-items:center; gap:6px; font-size:0.8rem; padding:4px 10px; border-radius:20px; }
+        .accuracy-high   { background:rgba(0,255,136,0.15); color:var(--pdrm-green); border:1px solid rgba(0,255,136,0.4); }
+        .accuracy-medium { background:rgba(255,215,0,0.15); color:var(--pdrm-gold); border:1px solid rgba(255,215,0,0.4); }
+        .accuracy-low    { background:rgba(255,0,64,0.15); color:var(--pdrm-red); border:1px solid rgba(255,0,64,0.4); }
+
+        /* SUBMIT DISABLED state */
+        #submitBtn:disabled { opacity:0.4; cursor:not-allowed; transform:none !important; box-shadow:none !important; }
+
+        /* POLICY / WHY LOCATION NOTICE */
+        .why-location-box { background:rgba(255,215,0,0.07); border:1px solid rgba(255,215,0,0.35); border-radius:12px; padding:14px 18px; margin-bottom:22px; display:flex; align-items:flex-start; gap:12px; }
+        .why-location-box .why-icon { font-size:1.6rem; flex-shrink:0; margin-top:2px; }
+        .why-location-box .why-title { font-family:'Orbitron',sans-serif; font-size:0.78rem; color:var(--pdrm-gold); letter-spacing:1px; margin-bottom:5px; text-transform:uppercase; }
+        .why-location-box .why-body { font-size:0.86rem; color:var(--pdrm-silver); line-height:1.6; }
+        .why-location-box .why-body strong { color:#fff; }
+
+        /* POST-SUBMIT LOCATION OFF NOTICE */
+        .location-off-notice { background:rgba(0,255,136,0.08); border:1px solid rgba(0,255,136,0.4); border-radius:12px; padding:14px 18px; margin-top:18px; text-align:center; display:none; animation:fadeIn 0.5s ease; }
+        .location-off-notice .loc-off-icon { font-size:2.2rem; margin-bottom:6px; }
+        .location-off-notice .loc-off-title { font-family:'Orbitron',sans-serif; font-size:0.85rem; color:var(--pdrm-green); letter-spacing:1px; margin-bottom:4px; }
+        .location-off-notice .loc-off-body { font-size:0.83rem; color:var(--pdrm-silver); }
+
+        /* CONFIRM SUBMIT MODAL */
+        .confirm-modal-overlay { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.92); backdrop-filter:blur(8px); z-index:5500; display:none; justify-content:center; align-items:center; padding:20px; }
+        .confirm-modal-overlay.active { display:flex; animation:modalFadeIn 0.3s ease; }
+        .confirm-modal { background:linear-gradient(145deg,#001428,#001f3f); border:2px solid rgba(255,215,0,0.5); border-radius:20px; padding:36px 32px; max-width:440px; width:100%; text-align:center; box-shadow:0 0 60px rgba(255,215,0,0.15),0 20px 60px rgba(0,0,0,0.8); position:relative; overflow:hidden; max-height:90vh; overflow-y:auto; }
+        .confirm-modal::before { content:''; position:absolute; top:0; left:0; width:100%; height:3px; background:linear-gradient(90deg,var(--pdrm-gold),var(--pdrm-cyan),var(--pdrm-gold)); background-size:200%; animation:gradientSlide 3s linear infinite; }
+        .confirm-modal-icon { font-size:4rem; display:block; margin-bottom:14px; animation:locPulse 1.5s ease-in-out infinite; }
+        .confirm-modal-title { font-family:'Orbitron',sans-serif; font-size:1.2rem; color:var(--pdrm-gold); margin-bottom:10px; letter-spacing:2px; }
+        .confirm-modal-desc { color:var(--pdrm-silver); font-size:0.9rem; line-height:1.7; margin-bottom:18px; }
+        .confirm-review-box { background:rgba(0,0,0,0.35); border:1px solid rgba(0,212,255,0.3); border-radius:10px; padding:14px 18px; margin-bottom:20px; text-align:left; }
+        .confirm-review-row { display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.07); font-size:0.88rem; }
+        .confirm-review-row:last-child { border:none; }
+        .confirm-review-key { color:var(--pdrm-silver); text-transform:uppercase; font-size:0.75rem; letter-spacing:1px; }
+        .confirm-review-val { color:#fff; font-weight:600; }
+        .confirm-warning { background:rgba(255,0,64,0.1); border:1px solid rgba(255,0,64,0.35); border-radius:8px; padding:10px 14px; margin-bottom:20px; color:var(--pdrm-red); font-size:0.82rem; font-weight:600; }
+        .confirm-btns { display:flex; gap:10px; }
+        .confirm-btns .btn { flex:1; }
+
+        /* ADMIN MAP EMBED */
+        .gps-map-embed { width:100%; height:200px; border-radius:10px; border:1px solid rgba(0,212,255,0.3); margin-top:14px; overflow:hidden; }
+        .gps-map-embed iframe { width:100%; height:100%; border:none; }
+
+        /* RADIUS INFO BANNER */
+        .radius-info { background:rgba(0,212,255,0.06); border:1px solid rgba(0,212,255,0.25); border-radius:10px; padding:10px 16px; margin-bottom:16px; font-size:0.82rem; color:var(--pdrm-silver); display:flex; align-items:center; gap:10px; }
+        .radius-info strong { color:var(--pdrm-cyan); }
+
+        @media (max-width:768px){
+            .system-title{font-size:1.4rem;}
+            .stats-grid{grid-template-columns:1fr 1fr;}
+            .tabs{justify-content:center;}
+            .tab-btn{padding:10px 15px;font-size:0.85rem;}
+            th,td{padding:10px;font-size:0.85rem;}
+            .login-card{padding:30px 20px;}
+            .calendar-day{font-size:0.8rem;padding:8px 2px;}
+            .search-bar select.form-input{flex:0 0 100%;}
+            .conn-badge{font-size:0.65rem;padding:4px 10px;}
+        }
+        .hidden { display:none !important; }
+    </style>
+</head>
+<body>
+<div class="bg-animation"></div>
+<div class="particles" id="particles"></div>
+<div class="scan-line"></div>
+
+<!-- IT UNIT CORNER -->
+<div class="it-corner">
+    <div class="conn-badge connecting" id="connBadge">⚡ CONNECTING...</div>
+    <div class="it-watermark" title="IT Technical Unit — IBU PEJABAT POLIS KONTINJEN NEGERI SEMBILAN">
+        <div class="it-watermark-ring">
+            <img src="IT.png" alt="Team IT NS" onerror="this.closest('.it-watermark').style.display='none'">
+        </div>
+        <div class="it-watermark-label">IT Technical Unit<em>Developed by IT Unit</em></div>
+    </div>
+</div>
+
+<!-- ================================================================ LOGIN ================================================================ -->
+<div id="loginPage" class="login-container page-section active">
+    <div class="login-card">
+        <span class="security-icon">🔐</span>
+        <h1 class="login-title">Secure Admin Access</h1>
+        <p class="login-subtitle">JIPS Attendance System &bull; Authorized Personnel Only</p>
+        <form id="loginForm">
+            <div class="form-group">
+                <label class="form-label">🔑 Admin Password</label>
+                <div class="password-input-wrapper">
+                    <input type="password" id="adminPassword" class="form-input" placeholder="Enter admin password" required>
+                    <span class="toggle-password" onclick="togglePassword()">👁️</span>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">🛡️ Access Dashboard</button>
+        </form>
+        <div style="margin-top:20px;">
+            <button onclick="showAttendancePage()" class="btn btn-secondary" style="width:100%;">📋 Staff Attendance Form</button>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================ ATTENDANCE PAGE ================================================================ -->
+<div id="attendancePage" class="page-section">
+    <div class="container">
+        <div class="header">
+            <div class="logo-container">
+                <div class="logo-glow"></div>
+                <img src="pdrm.png" alt="PDRM Logo" class="logo" onerror="this.style.display='none'">
+            </div>
+            <h1 class="system-title">⚡ JIPS Attendance System</h1>
+            <p class="system-subtitle">🚔 Royal Malaysia Police &bull; Integrity &amp; Standards Compliance Department</p>
+            <div class="live-clock">
+                <span class="clock-icon">⏱️</span>
+                <span class="clock-display" id="liveClock">00:00:00</span>
+            </div>
+        </div>
+
+        <div class="card" style="max-width:640px; margin:0 auto;">
+            <div class="card-title"><span>📝</span> Record Your Attendance</div>
+
+            <!-- LOCATION STATUS BANNER -->
+            <div class="location-banner checking" id="locBanner">
+                <span class="location-banner-icon">📡</span>
+                <div class="location-banner-text">
+                    <div class="location-banner-title">CHECKING LOCATION ACCESS...</div>
+                    <div class="location-banner-sub">Please wait while we verify your GPS permission.</div>
+                </div>
+            </div>
+
+            <!-- GPS INFO BOX (shows after granted) -->
+            <div class="gps-info-box" id="gpsInfoBox">
+                <div class="gps-info-row">
+                    <span class="gps-info-label">📍 Latitude</span>
+                    <span class="gps-info-value" id="dispLat">—</span>
+                </div>
+                <div class="gps-info-row">
+                    <span class="gps-info-label">📍 Longitude</span>
+                    <span class="gps-info-value" id="dispLng">—</span>
+                </div>
+                <div class="gps-info-row">
+                    <span class="gps-info-label">🎯 Accuracy</span>
+                    <span class="gps-info-value" id="dispAcc">—</span>
+                </div>
+                <div class="gps-info-row">
+                    <span class="gps-info-label">📏 Distance to IPKNS</span>
+                    <span class="gps-info-value" id="dispDist">—</span>
+                </div>
+                <div class="gps-info-row">
+                    <span class="gps-info-label">🗺️ Address</span>
+                    <span class="gps-info-value" id="dispAddr" style="max-width:65%;text-align:right;font-family:'Rajdhani',sans-serif;font-size:0.85rem;color:#fff;">Fetching...</span>
+                </div>
+                <div class="gps-info-row" style="margin-top:8px;">
+                    <span></span>
+                    <a id="gpsMapLink" href="#" target="_blank" class="gps-map-link">🗺️ Open in Google Maps ↗</a>
+                </div>
+            </div>
+
+            <!-- RADIUS INFO -->
+            <div class="radius-info">
+                <span>📡</span>
+                <span>Allowed submission radius: <strong>300 metres</strong> from IPKNS JIPS office. Submissions outside this perimeter are <strong>automatically rejected</strong>.</span>
+            </div>
+
+            <!-- JIPS POLICY NOTICE -->
+            <div class="why-location-box">
+                <span class="why-icon">🛡️</span>
+                <div>
+                    <div class="why-title">📋 JIPS Attendance Policy — Location Required</div>
+                    <div class="why-body">
+                        <strong>Location access is required for attendance verification.</strong><br>
+                        JIPS policy requires attendance to be submitted only within <strong>IPK premises</strong>. Submitting attendance from home or any unauthorized location is not allowed.<br><br>
+                        <em>Sistem ini merakam lokasi GPS anda semasa menghantar kehadiran bagi memastikan anda benar-benar hadir di IPK JIPS. Lokasi anda hanya diambil pada masa penghantaran sahaja.</em>
+                    </div>
+                </div>
+            </div>
+
+            <form id="attendanceForm">
+                <div class="form-group">
+                    <label class="form-label">👤 Full Name / Nama Penuh</label>
+                    <input type="text" id="staffName" class="form-input" placeholder="Enter your full name" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">🆔 No. KP / Kad Pengenalan</label>
+                    <input type="text" id="staffKP" class="form-input" placeholder="Enter your KP number" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">🏷️ Kategori Jawatan / Position Category</label>
+                    <select id="staffCategory" class="form-input" required>
+                        <option value="">— Select Category —</option>
+                        <option value="Pegawai">⭐ Pegawai (Officer)</option>
+                        <option value="Anggota">👮 Anggota (Police Personnel)</option>
+                        <option value="Awam">👥 Awam (Civilian Staff)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">💼 Jawatan / Position</label>
+                    <input type="text" id="staffPosition" class="form-input" placeholder="Enter your position / jawatan (e.g. Inspektor, Konstabel, Penolong Pegawai Tadbir)" required>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;" id="submitBtn" disabled>
+                    🔒 Waiting for GPS Location...
+                </button>
+                <p id="submitHint" style="text-align:center;margin-top:10px;color:var(--pdrm-gold);font-size:0.85rem;">⚠️ You must allow location access to submit attendance.</p>
+            </form>
+
+            <!-- POST-SUBMIT LOCATION OFF NOTICE -->
+            <div class="location-off-notice" id="locationOffNotice">
+                <div class="loc-off-icon">✅📴</div>
+                <div class="loc-off-title">ATTENDANCE RECORDED SUCCESSFULLY</div>
+                <div class="loc-off-body">
+                    Attendance recorded successfully. Thank you for your cooperation. You may now turn off your phone location services.<br><br>
+                    <em>Terima kasih! Kehadiran anda telah direkodkan bersama data GPS.<br>
+                    Anda boleh mematikan lokasi telefon anda sekarang.</em>
+                </div>
+            </div>
+        </div>
+        <div style="text-align:center; margin-top:20px;">
+            <button onclick="showLoginPage()" class="btn btn-secondary">🔐 Admin Login</button>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================ ADMIN DASHBOARD ================================================================ -->
+<div id="adminPage" class="page-section">
+    <div class="container">
+        <div class="header">
+            <div class="logo-container">
+                <div class="logo-glow"></div>
+                <img src="pdrm.png" alt="PDRM Logo" class="logo" onerror="this.style.display='none'">
+            </div>
+            <h1 class="system-title">🛡️ Admin Dashboard</h1>
+            <p class="system-subtitle"><span class="live-dot"></span>LIVE &bull; JIPS Attendance Monitoring &bull; IPK NS</p>
+            <div class="live-clock">
+                <span class="clock-icon">📡</span>
+                <span class="clock-display" id="adminClock">00:00:00</span>
+            </div>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-card total">
+                <span class="stat-icon">📊</span>
+                <div class="stat-value" id="statTotal">0</div>
+                <div class="stat-label">Total Staff</div>
+            </div>
+            <div class="stat-card present">
+                <span class="stat-icon">✅</span>
+                <div class="stat-value" id="statPresent">0</div>
+                <div class="stat-label">Present Today</div>
+            </div>
+            <div class="stat-card absent">
+                <span class="stat-icon">❌</span>
+                <div class="stat-value" id="statAbsent">0</div>
+                <div class="stat-label">Not Present</div>
+            </div>
+            <div class="stat-card time">
+                <span class="stat-icon">⏱️</span>
+                <div class="stat-value" id="statTime">--:--</div>
+                <div class="stat-label">Current Time</div>
+            </div>
+        </div>
+
+        <div class="tabs">
+            <button class="tab-btn active" onclick="switchTab('today',this)">✅ Today's Attendance</button>
+            <button class="tab-btn" onclick="switchTab('calendar',this)">📅 Attendance Calendar</button>
+            <button class="tab-btn" onclick="switchTab('directory',this)">📋 Staff Directory</button>
+            <button class="tab-btn" onclick="switchTab('history',this)">📜 Full History</button>
+        </div>
+
+        <!-- TODAY TAB -->
+        <div id="tab-today" class="tab-content active">
+            <div class="card" style="padding:20px;">
+                <div class="search-bar">
+                    <input type="text" id="todaySearch" class="form-input" placeholder="🔍 Search by Name or KP..." oninput="renderTodayTables()">
+                    <select id="todayFilter" class="form-input" onchange="renderTodayTables()">
+                        <option value="">All Categories</option>
+                        <option value="Pegawai">Pegawai</option>
+                        <option value="Anggota">Anggota</option>
+                        <option value="Awam">Awam</option>
+                    </select>
+                </div>
+            </div>
+            <div class="export-row">
+                <button onclick="exportTodayPDF()" class="btn btn-danger">📄 Download PDF (Today)</button>
+                <button onclick="exportTodayExcel()" class="btn btn-success">📊 Export Excel (Today)</button>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>✅</span> Present Staff — Today</div>
+                <div class="table-container">
+                    <table><thead><tr><th>#</th><th>Name</th><th>KP No.</th><th>Category</th><th>Position</th><th>Time</th><th>📍 GPS Location</th><th>🏢 Status</th><th>Actions</th></tr></thead>
+                    <tbody id="presentTableBody"></tbody></table>
+                </div>
+                <div id="presentEmpty" class="empty-state hidden">
+                    <div class="empty-state-icon">📭</div>
+                    <div class="empty-state-title">No Present Records</div>
+                    <div class="empty-state-desc">No staff have submitted attendance for today yet.</div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-title"><span>❌</span> Staff Not Present — Today</div>
+                <div class="add-staff-btn">
+                    <button onclick="openAddStaffModal()" class="btn btn-success">➕ Add New Staff</button>
+                </div>
+                <div class="table-container">
+                    <table><thead><tr><th>#</th><th>Name</th><th>KP No.</th><th>Category</th><th>Position</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody id="absentTableBody"></tbody></table>
+                </div>
+                <div id="absentEmpty" class="empty-state hidden">
+                    <div class="empty-state-icon">🎉</div>
+                    <div class="empty-state-title">Full Attendance!</div>
+                    <div class="empty-state-desc">All staff have submitted attendance today.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CALENDAR TAB -->
+        <div id="tab-calendar" class="tab-content">
+            <div class="card">
+                <div class="card-title"><span>📅</span> Attendance Record Calendar</div>
+                <p style="color:var(--pdrm-silver); margin-bottom:20px; font-size:0.9rem;">
+                    Highlighted dates contain attendance records. Click a date to view the full report including GPS locations.
+                </p>
+                <div class="calendar-nav">
+                    <button class="calendar-nav-btn" onclick="calendarPrev()">◀ Prev</button>
+                    <div class="calendar-nav-title" id="calendarTitle">Month Year</div>
+                    <button class="calendar-nav-btn" onclick="calendarNext()">Next ▶</button>
+                </div>
+                <div class="calendar-grid" id="calendarGrid"></div>
+            </div>
+            <div id="recordPanel" class="record-panel">
+                <div class="card">
+                    <div class="record-panel-title" id="recordPanelTitle">📋 Select a Date</div>
+                    <div class="search-bar" style="margin-bottom:15px;">
+                        <input type="text" id="calSearch" class="form-input" placeholder="🔍 Search..." oninput="renderRecordPanel()">
+                        <select id="calFilter" class="form-input" onchange="renderRecordPanel()">
+                            <option value="">All Categories</option>
+                            <option value="Pegawai">Pegawai</option>
+                            <option value="Anggota">Anggota</option>
+                            <option value="Awam">Awam</option>
+                        </select>
+                    </div>
+                    <div class="export-row">
+                        <button onclick="exportSelectedPDF()" class="btn btn-danger">📄 Download PDF</button>
+                        <button onclick="exportSelectedExcel()" class="btn btn-success">📊 Export Excel</button>
+                    </div>
+                    <div class="record-section-title present">✅ Present Staff</div>
+                    <div class="table-container" style="margin-bottom:20px;">
+                        <table><thead><tr><th>#</th><th>Name</th><th>KP No.</th><th>Category</th><th>Position</th><th>Time</th><th>📍 GPS Location</th><th>🏢 Status</th></tr></thead>
+                        <tbody id="calPresentBody"></tbody></table>
+                    </div>
+                    <div id="calPresentEmpty" class="empty-state hidden">
+                        <div class="empty-state-icon">📭</div><div class="empty-state-title">No Present Records</div>
+                    </div>
+                    <div class="record-section-title absent">❌ Absent Staff</div>
+                    <div class="table-container">
+                        <table><thead><tr><th>#</th><th>Name</th><th>KP No.</th><th>Category</th><th>Position</th></tr></thead>
+                        <tbody id="calAbsentBody"></tbody></table>
+                    </div>
+                    <div id="calAbsentEmpty" class="empty-state hidden">
+                        <div class="empty-state-icon">🎉</div><div class="empty-state-title">Full Attendance on This Date!</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- DIRECTORY TAB -->
+        <div id="tab-directory" class="tab-content">
+            <div class="card">
+                <div class="card-title"><span>📋</span> Master Staff Directory</div>
+                <div class="search-bar">
+                    <input type="text" id="dirSearch" class="form-input" placeholder="🔍 Search by Name or KP..." oninput="renderDirectory()">
+                    <select id="dirFilter" class="form-input" onchange="renderDirectory()">
+                        <option value="">All Categories</option>
+                        <option value="Pegawai">Pegawai</option>
+                        <option value="Anggota">Anggota</option>
+                        <option value="Awam">Awam</option>
+                    </select>
+                </div>
+                <div class="add-staff-btn">
+                    <button onclick="openAddStaffModal()" class="btn btn-success">➕ Add New Staff</button>
+                </div>
+                <div class="table-container">
+                    <table><thead><tr><th>#</th><th>Name</th><th>KP No.</th><th>Category</th><th>Position</th><th>Actions</th></tr></thead>
+                    <tbody id="directoryTableBody"></tbody></table>
+                </div>
+            </div>
+        </div>
+
+        <!-- HISTORY TAB -->
+        <div id="tab-history" class="tab-content">
+            <div class="card">
+                <div class="card-title"><span>📜</span> Complete Attendance History</div>
+                <div class="search-bar">
+                    <input type="text" id="histSearch" class="form-input" placeholder="🔍 Search by Name or KP..." oninput="renderHistory()">
+                    <select id="histFilter" class="form-input" onchange="renderHistory()">
+                        <option value="">All Categories</option>
+                        <option value="Pegawai">Pegawai</option>
+                        <option value="Anggota">Anggota</option>
+                        <option value="Awam">Awam</option>
+                    </select>
+                </div>
+                <div class="export-row" style="margin-bottom:20px;">
+                    <button onclick="exportAllExcel()" class="btn btn-success">📊 Export All (Excel)</button>
+                    <button onclick="exportAllPDF()" class="btn btn-danger">📄 Export All (PDF)</button>
+                </div>
+                <div class="table-container">
+                    <table><thead><tr><th>#</th><th>Name</th><th>KP No.</th><th>Category</th><th>Position</th><th>Date</th><th>Time</th><th>Status</th><th>🏢 IPK Status</th><th>📍 GPS</th><th>Actions</th></tr></thead>
+                    <tbody id="historyTableBody"></tbody></table>
+                </div>
+                <div id="histEmpty" class="empty-state hidden">
+                    <div class="empty-state-icon">📂</div>
+                    <div class="empty-state-title">No Records Found</div>
+                    <div class="empty-state-desc">Attendance records will appear here once staff begin submitting.</div>
+                </div>
+            </div>
+        </div>
+
+        <div style="text-align:center; margin-top:30px; margin-bottom:40px;">
+            <button onclick="logout()" class="btn btn-danger">🔒 Logout</button>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== GEOFENCE REJECTION OVERLAY ======================================================== -->
+<div class="geo-reject-overlay" id="geoRejectOverlay">
+    <div class="geo-reject-box">
+        <span class="geo-reject-icon">🚫</span>
+        <h2 class="geo-reject-title">⛔ Submission Rejected</h2>
+        <div class="geo-reject-policy">
+            <strong>You are not within IPKNS premises.</strong><br><br>
+            Attendance submission is automatically rejected according to IPKJIPS attendance policy.<br><br>
+            <em>Anda tidak berada dalam kawasan premis IPKNS. Penghantaran kehadiran ditolak secara automatik mengikut dasar kehadiran IPKJIPS.</em>
+        </div>
+        <div class="geo-reject-distance">
+            <div class="geo-reject-distance-label">📏 Your Distance from IPKNS Office</div>
+            <div class="geo-reject-distance-value" id="rejectDistanceValue">— m</div>
+            <div class="geo-reject-note">Allowed radius: 300 metres &bull; No data has been saved.</div>
+        </div>
+        <button class="geo-reject-btn" onclick="closeGeoReject()">✖ Understood — Close</button>
+        <p style="color:rgba(192,192,192,0.5);font-size:0.75rem;margin-top:8px;">If you believe this is an error, please contact your system administrator.</p>
+    </div>
+</div>
+
+<!-- ======================================================== CONFIRM SUBMIT MODAL ======================================================== -->
+<div class="confirm-modal-overlay" id="confirmSubmitModal">
+    <div class="confirm-modal">
+        <span class="confirm-modal-icon">⚠️</span>
+        <h2 class="confirm-modal-title">SEMAK SEBELUM HANTAR</h2>
+        <p class="confirm-modal-desc">
+            Sila semak maklumat anda sebelum menghantar.<br>
+            <em>Please review your details before submitting.</em>
+        </p>
+        <div class="confirm-review-box" id="confirmReviewBox"><!-- filled by JS --></div>
+        <div class="confirm-warning">
+            ⚠️ <strong>ONLY 1 SUBMISSION ALLOWED PER DAY.</strong><br>
+            Hantar sahaja jika maklumat adalah betul. / Submit only if all details are correct.
+        </div>
+        <div class="confirm-btns">
+            <button onclick="closeConfirmModal()" class="btn btn-secondary">✖ Balik / Back</button>
+            <button onclick="proceedSubmit()" class="btn btn-primary">✅ Confirm &amp; Submit</button>
+        </div>
+    </div>
+</div>
+
+<!-- ======================================================== LOCATION PERMISSION MODAL ======================================================== -->
+<div class="loc-modal-overlay" id="locationPermModal">
+    <div class="loc-modal">
+        <span class="loc-modal-icon">📍</span>
+        <h2 class="loc-modal-title">LOCATION ACCESS REQUIRED</h2>
+        <p class="loc-modal-desc">
+            <strong>Location access is required for attendance verification.</strong><br><br>
+            JIPS policy requires attendance to be submitted only within IPK premises. Submitting attendance from home or any unauthorized location is not allowed.
+        </p>
+        <div class="loc-modal-warning">
+            ⚠️ Please enable phone location services to continue attendance submission.
+        </div>
+        <div class="loc-modal-steps">
+            <div class="loc-modal-step"><span class="step-num">1</span><span>Click <strong>Allow</strong> when your browser asks for location permission.</span></div>
+            <div class="loc-modal-step"><span class="step-num">2</span><span>Make sure your device's GPS / Location Services are <strong>turned ON</strong>.</span></div>
+            <div class="loc-modal-step"><span class="step-num">3</span><span>If you accidentally blocked it, go to browser settings → Site Settings → Location → Allow this site.</span></div>
+        </div>
+        <button onclick="requestLocationPermission()" class="btn btn-primary" style="width:100%; margin-bottom:12px;">📡 Enable GPS Location</button>
+        <button onclick="closeLocModal()" class="btn btn-secondary" style="width:100%;">✖ Cancel</button>
+    </div>
+</div>
+
+<!-- ======================================================== ADMIN GPS POPUP ======================================================== -->
+<div class="loc-popup-overlay" id="gpsPopupOverlay">
+    <div class="loc-popup">
+        <div class="loc-popup-title">📍 GPS Location Details</div>
+        <div id="gpsPopupContent"></div>
+        <div class="gps-map-embed" id="gpsMapEmbed" style="display:none;">
+            <iframe id="gpsMapIframe" src="" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+        </div>
+        <a id="gpsPopupMapBtn" href="#" target="_blank" class="loc-popup-map-btn">🗺️ Open in Google Maps</a>
+        <button onclick="closeGpsPopup()" class="loc-popup-close">✖ Close</button>
+    </div>
+</div>
+
+<!-- ======================================================== STANDARD MODALS ======================================================== -->
+<div id="editModal" class="modal-overlay">
+    <div class="modal">
+        <h3 class="modal-title">✏️ Edit Attendance Record</h3>
+        <form id="editForm">
+            <input type="hidden" id="editFirebaseKey">
+            <div class="form-group"><label class="form-label">Full Name</label><input type="text" id="editName" class="form-input" required></div>
+            <div class="form-group"><label class="form-label">KP Number</label><input type="text" id="editKP" class="form-input" required></div>
+            <div class="form-group"><label class="form-label">Category</label>
+                <select id="editCategory" class="form-input" required>
+                    <option value="Pegawai">Pegawai</option><option value="Anggota">Anggota</option><option value="Awam">Awam</option>
+                </select></div>
+            <div class="form-group"><label class="form-label">Position</label><input type="text" id="editPosition" class="form-input"></div>
+            <div class="form-group"><label class="form-label">Date</label><input type="date" id="editDate" class="form-input" required></div>
+            <div class="form-group"><label class="form-label">Time</label><input type="time" id="editTime" class="form-input" required></div>
+            <div class="modal-actions">
+                <button type="button" onclick="closeModal('editModal')" class="btn btn-secondary">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="editStaffModal" class="modal-overlay">
+    <div class="modal">
+        <h3 class="modal-title">✏️ Edit Staff Information</h3>
+        <form id="editStaffForm">
+            <input type="hidden" id="editStaffFirebaseKey">
+            <div class="form-group"><label class="form-label">Full Name</label><input type="text" id="editStaffName" class="form-input" required></div>
+            <div class="form-group"><label class="form-label">KP Number</label><input type="text" id="editStaffKP" class="form-input" required></div>
+            <div class="form-group"><label class="form-label">Category</label>
+                <select id="editStaffCategory" class="form-input" required>
+                    <option value="Pegawai">Pegawai</option><option value="Anggota">Anggota</option><option value="Awam">Awam</option>
+                </select></div>
+            <div class="form-group"><label class="form-label">Position</label><input type="text" id="editStaffPosition" class="form-input" placeholder="Jawatan / Position"></div>
+            <div class="modal-actions">
+                <button type="button" onclick="closeModal('editStaffModal')" class="btn btn-secondary">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="addStaffModal" class="modal-overlay">
+    <div class="modal">
+        <h3 class="modal-title">➕ Add New Staff</h3>
+        <form id="addStaffForm">
+            <div class="form-group"><label class="form-label">Full Name</label><input type="text" id="addStaffName" class="form-input" placeholder="Enter full name" required></div>
+            <div class="form-group"><label class="form-label">KP Number</label><input type="text" id="addStaffKP" class="form-input" placeholder="Enter KP number" required></div>
+            <div class="form-group"><label class="form-label">Category</label>
+                <select id="addStaffCategory" class="form-input" required>
+                    <option value="">Select Category</option>
+                    <option value="Pegawai">Pegawai</option><option value="Anggota">Anggota</option><option value="Awam">Awam</option>
+                </select></div>
+            <div class="form-group"><label class="form-label">Position</label><input type="text" id="addStaffPosition" class="form-input" placeholder="Jawatan / Position"></div>
+            <div class="modal-actions">
+                <button type="button" onclick="closeModal('addStaffModal')" class="btn btn-secondary">Cancel</button>
+                <button type="submit" class="btn btn-primary">Add Staff</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="deleteModal" class="modal-overlay">
+    <div class="modal">
+        <h3 class="modal-title">⚠️ Confirm Deletion</h3>
+        <p style="color:var(--pdrm-silver); margin-bottom:20px;">Delete this attendance record? Cannot be undone.</p>
+        <div class="modal-actions">
+            <button onclick="closeModal('deleteModal')" class="btn btn-secondary">Cancel</button>
+            <button onclick="confirmDelete()" class="btn btn-danger">Delete</button>
+        </div>
+    </div>
+</div>
+
+<div id="deleteStaffModal" class="modal-overlay">
+    <div class="modal">
+        <h3 class="modal-title">⚠️ Confirm Staff Removal</h3>
+        <p style="color:var(--pdrm-silver); margin-bottom:20px;">Remove this staff member and all their attendance records?</p>
+        <div class="modal-actions">
+            <button onclick="closeModal('deleteStaffModal')" class="btn btn-secondary">Cancel</button>
+            <button onclick="confirmDeleteStaff()" class="btn btn-danger">Remove</button>
+        </div>
+    </div>
+</div>
+
+<div id="successMessage" class="success-message">
+    <span class="success-icon">✅</span>
+    <h2 class="success-title">Attendance Recorded</h2>
+    <p class="success-details" id="successDetails"></p>
+</div>
+
+<!-- ================================================================ JAVASCRIPT ================================================================ -->
+<script>
+/* ================================================================
+   FIREBASE CONFIG
+================================================================ */
+const firebaseConfig = {
+    apiKey:            "AIzaSyD7-LLRsZg5KVPmL8M5YxYz_tfwpsnTb4E",
+    authDomain:        "jips-attendance-95b7d.firebaseapp.com",
+    databaseURL:       "https://jips-attendance-95b7d-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId:         "jips-attendance-95b7d",
+    storageBucket:     "jips-attendance-95b7d.firebasestorage.app",
+    messagingSenderId: "433967077714",
+    appId:             "1:433967077714:web:4c28ae14bbfa5483de828b",
+    measurementId:     "G-HX0LSRST0B"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const staffRef      = db.ref('jips/staff');
+const attendanceRef = db.ref('jips/attendance');
+
+/* ================================================================
+   GEOFENCE CONFIG — IPKNS JIPS OFFICE
+   ⚠️  UPDATE THESE COORDINATES TO THE EXACT IPKNS JIPS LOCATION
+================================================================ */
+const IPKNS_COORDS = {
+    lat: 2.7260,    // ← Replace with actual IPKNS JIPS latitude
+    lng: 101.9424   // ← Replace with actual IPKNS JIPS longitude
+};
+const ALLOWED_RADIUS_M = 300; // 300 metres allowed radius
+
+/* ================================================================
+   DEFAULT STAFF
+================================================================ */
+const DEFAULT_STAFF = [
+    { name:"Jaharuna Binti Harun",                  kp:"R0140090", category:"Anggota", position:"" },
+    { name:"Sarina Bt Mohammad",                     kp:"R4129945", category:"Anggota", position:"" },
+    { name:"Azlinah Binti Ismail",                   kp:"R2155078", category:"Anggota", position:"" },
+    { name:"Muhammad Zahir Bin Sorudin",             kp:"R1194913", category:"Anggota", position:"" },
+    { name:"Muhammad Najmuddin Bin Ahmad",           kp:"R3211221", category:"Anggota", position:"" },
+    { name:"Rohaziz B Ibrahim",                      kp:"R6122560", category:"Anggota", position:"" },
+    { name:"Nurulnooraziyani Binti Wahid",           kp:"R1209499", category:"Anggota", position:"" },
+    { name:"Sariyah Bt Maarop",                      kp:"R9125825", category:"Anggota", position:"" },
+    { name:"Nurul Asyikin Bt Rosli",                 kp:"R8167262", category:"Anggota", position:"" },
+    { name:"Muhamad Khairol Bin Othman",             kp:"R6201997", category:"Anggota", position:"" },
+    { name:"Siti Aisah Bt Bakar",                    kp:"A0017409", category:"Awam",    position:"" },
+    { name:"Faalihiin Adzha B Jeini",                kp:"A0021235", category:"Awam",    position:"" },
+    { name:"Faizulhafiz B Samsudin",                 kp:"A0021989", category:"Awam",    position:"" },
+    { name:"Mohd Taufik B Jamali",                   kp:"A8021662", category:"Awam",    position:"" },
+    { name:"Ithnejalehlah Kekijin",                  kp:"A9022828", category:"Awam",    position:"" },
+    { name:"Nurul Huda Bt Md Noor",                  kp:"A4020579", category:"Awam",    position:"" },
+    { name:"Ramli B Mahmud",                         kp:"A7023696", category:"Awam",    position:"" },
+    { name:"Amalarifin Bin Berahim",                 kp:"A9026642", category:"Awam",    position:"" },
+    { name:"Abdul Muiz Bin Ahmad",                   kp:"A6028489", category:"Awam",    position:"" },
+    { name:"Mohamad Syazwan Bin Sofian",             kp:"A6028575", category:"Awam",    position:"" },
+    { name:"Jamal Nahar Bin Ibrahim",                kp:"A3031011", category:"Awam",    position:"" },
+    { name:"Siti Hajar Binti Abdullah",              kp:"A7031279", category:"Awam",    position:"" },
+    { name:"Mohd Aizalfitri Bin Hashim",             kp:"A7032397", category:"Awam",    position:"" },
+    { name:"Mohamad Rafiq Akif Bin Mohammad Rajemi", kp:"A8034239", category:"Awam",    position:"" },
+    { name:"Azreen Bt Azaz",                         kp:"A1020396", category:"Awam",    position:"" },
+    { name:"Rosmaziera Bt Rosli",                    kp:"A8024421", category:"Awam",    position:"" },
+    { name:"Norzura Binti Mohd Sham",                kp:"A6028229", category:"Awam",    position:"" },
+    { name:"Asrol Affandi B Abdul Kadir",            kp:"G3023818", category:"Pegawai", position:"" },
+    { name:"Mohd Khairulzaman B Ishak",              kp:"G4013234", category:"Pegawai", position:"" },
+    { name:"Fairuz B Kamal Subramaniam",             kp:"G8023846", category:"Pegawai", position:"" },
+    { name:"Ntan Suhana Bt Abdul Sukor",             kp:"G0016846", category:"Pegawai", position:"" },
+    { name:"Low Eng Keong",                          kp:"G0017685", category:"Pegawai", position:"" },
+    { name:"Mohammad Hafiz B Elias",                 kp:"G8020612", category:"Pegawai", position:"" }
+];
+
+/* ================================================================
+   STATE
+================================================================ */
+let masterStaffList   = [];
+let attendanceRecords = [];
+let deleteAttendanceFbKey = null;
+let deleteStaffFbKey      = null;
+let calYear  = new Date().getFullYear();
+let calMonth = new Date().getMonth();
+let selectedDate = null;
+
+// GPS state for attendance form
+let currentGpsData = null;
+let locationGranted = false;
+let pendingSubmitData = null;
+
+/* ================================================================
+   GEOFENCE UTILITIES
+================================================================ */
+function haversineDistance(lat1, lng1, lat2, lng2) {
+    const R = 6371000; // Earth radius in metres
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat/2)*Math.sin(dLat/2) +
+              Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*
+              Math.sin(dLng/2)*Math.sin(dLng/2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function isWithinIPKNS(lat, lng) {
+    const dist = haversineDistance(lat, lng, IPKNS_COORDS.lat, IPKNS_COORDS.lng);
+    return { within: dist <= ALLOWED_RADIUS_M, distance: Math.round(dist) };
+}
+
+function getDeviceInfo() {
+    return {
+        userAgent: navigator.userAgent,
+        platform:  navigator.platform || 'Unknown',
+        language:  navigator.language || 'Unknown',
+        screenRes: `${window.screen.width}x${window.screen.height}`,
+        timezone:  Intl.DateTimeFormat().resolvedOptions().timeZone || 'Unknown'
+    };
+}
+
+/* ================================================================
+   INIT
+================================================================ */
+document.addEventListener('DOMContentLoaded', function () {
+    createParticles();
+    startClocks();
+    initFirebaseListeners();
+    monitorConnection();
+});
+
+/* ======================== CONNECTION ======================== */
+function monitorConnection() {
+    db.ref('.info/connected').on('value', snap => {
+        const badge = document.getElementById('connBadge');
+        if (snap.val() === true) { badge.textContent='🟢 LIVE'; badge.className='conn-badge online'; }
+        else { badge.textContent='🔴 OFFLINE'; badge.className='conn-badge offline'; }
+    });
+}
+
+/* ================================================================
+   FIREBASE LISTENERS
+================================================================ */
+function initFirebaseListeners() {
+    staffRef.on('value', snapshot => {
+        const data = snapshot.val();
+        if (!data) { DEFAULT_STAFF.forEach(s => staffRef.push(s)); }
+        else { masterStaffList = Object.entries(data).map(([fbKey, val]) => ({ fbKey, ...val })); }
+        refreshAllViews();
+    });
+    attendanceRef.on('value', snapshot => {
+        const data = snapshot.val();
+        attendanceRecords = data ? Object.entries(data).map(([fbKey, val]) => ({ fbKey, ...val })) : [];
+        refreshAllViews();
+    });
+}
+
+/* ======================== PARTICLES ======================== */
+function createParticles() {
+    const container = document.getElementById('particles');
+    for (let i = 0; i < 50; i++) {
+        const p = document.createElement('div');
+        p.className = 'particle';
+        p.style.left = Math.random() * 100 + '%';
+        p.style.animationDelay = Math.random() * 15 + 's';
+        p.style.animationDuration = (10 + Math.random() * 10) + 's';
+        container.appendChild(p);
+    }
+}
+
+/* ======================== CLOCKS ======================== */
+function startClocks() {
+    function update() {
+        const now = new Date();
+        const t = now.toLocaleTimeString('en-US', { hour12: false });
+        ['liveClock','adminClock'].forEach(id => { const el=document.getElementById(id); if(el) el.textContent=t; });
+        const st = document.getElementById('statTime');
+        if (st) st.textContent = now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false});
+    }
+    update(); setInterval(update, 1000);
+}
+
+/* ======================== PAGE NAV ======================== */
+function showLoginPage()     { setPage('loginPage'); }
+function showAttendancePage(){ setPage('attendancePage'); initLocationCheck(); }
+function showAdminPage()     { setPage('adminPage'); refreshAllViews(); }
+function logout()            { showLoginPage(); }
+function setPage(id) {
+    document.querySelectorAll('.page-section').forEach(p => p.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+}
+function togglePassword() {
+    const inp = document.getElementById('adminPassword');
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+/* ======================== LOGIN ======================== */
+document.getElementById('loginForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    if (document.getElementById('adminPassword').value === 'ADMINIPKJIPS') {
+        showAdminPage();
+        document.getElementById('adminPassword').value = '';
+    } else { alert('❌ Invalid Admin Password!'); }
+});
+
+/* ================================================================
+   GPS / LOCATION SYSTEM
+================================================================ */
+function initLocationCheck() {
+    currentGpsData = null;
+    locationGranted = false;
+    setSubmitLocked(true, '🔒 Waiting for GPS Location...');
+    setBanner('checking', '📡', 'CHECKING LOCATION ACCESS...', 'Please wait while we verify your GPS permission.');
+    document.getElementById('gpsInfoBox').classList.remove('active');
+    document.getElementById('submitHint').style.color = 'var(--pdrm-gold)';
+    document.getElementById('submitHint').textContent = '⚠️ You must allow location access to submit attendance.';
+
+    if (!navigator.geolocation) {
+        setBanner('denied', '🚫', 'GPS NOT SUPPORTED', 'Your browser does not support geolocation. Use a modern browser.');
+        setSubmitLocked(true, '🚫 GPS Not Supported');
+        return;
+    }
+
+    if (navigator.permissions) {
+        navigator.permissions.query({ name: 'geolocation' }).then(result => {
+            if (result.state === 'granted') { startGpsCapture(); }
+            else if (result.state === 'denied') { showDeniedState(); }
+            else { showLocationModal(); }
+        }).catch(() => showLocationModal());
+    } else {
+        showLocationModal();
+    }
+}
+
+function showLocationModal() {
+    document.getElementById('locationPermModal').classList.add('active');
+    setBanner('checking','📡','LOCATION PERMISSION NEEDED','Please click "Enable GPS Location" to continue.');
+}
+
+function closeLocModal() {
+    document.getElementById('locationPermModal').classList.remove('active');
+    setBanner('denied','🚫','LOCATION ACCESS REQUIRED',
+        'Please enable phone location services to continue attendance submission.');
+    setSubmitLocked(true, '⛔ Enable Location to Submit');
+    document.getElementById('submitHint').style.color = 'var(--pdrm-red)';
+    document.getElementById('submitHint').textContent = '⚠️ Location is required. Please enable GPS and reload this page.';
+}
+
+function requestLocationPermission() {
+    document.getElementById('locationPermModal').classList.remove('active');
+    setBanner('checking','📡','ACQUIRING GPS SIGNAL...','Connecting to GPS satellites. This may take a few seconds...');
+    startGpsCapture();
+}
+
+function startGpsCapture() {
+    setBanner('checking','📡','ACQUIRING GPS SIGNAL...','Connecting to GPS satellites. Please wait...');
+    setSubmitLocked(true, '📡 Acquiring GPS Signal...');
+
+    navigator.geolocation.getCurrentPosition(
+        onLocationSuccess,
+        onLocationError,
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+}
+
+function onLocationSuccess(position) {
+    const lat = position.coords.latitude;
+    const lng = position.coords.longitude;
+    const acc = position.coords.accuracy;
+    const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+    const timestamp = new Date().toISOString();
+
+    // ── GEOFENCE CHECK ──
+    const geoCheck = isWithinIPKNS(lat, lng);
+
+    if (!geoCheck.within) {
+        // REJECT — outside allowed radius — show overlay, do NOT unlock submit
+        locationGranted = false;
+        currentGpsData = null;
+
+        setBanner('denied','🚫','OUTSIDE IPKNS PREMISES',
+            `You are ${geoCheck.distance}m from IPKNS. Allowed radius: ${ALLOWED_RADIUS_M}m.`);
+        setSubmitLocked(true, '⛔ Location Outside IPKNS — Rejected');
+
+        document.getElementById('submitHint').style.color = 'var(--pdrm-red)';
+        document.getElementById('submitHint').textContent =
+            '⛔ You are not within IPKNS premises. Attendance submission is automatically rejected.';
+
+        // Show GPS box for transparency
+        const box = document.getElementById('gpsInfoBox');
+        box.classList.add('active');
+        box.style.borderColor = 'rgba(255,0,64,0.5)';
+        box.style.background  = 'rgba(255,0,64,0.05)';
+        document.getElementById('dispLat').textContent = lat.toFixed(6) + '°';
+        document.getElementById('dispLng').textContent = lng.toFixed(6) + '°';
+        const accClass = acc < 30 ? 'accuracy-high' : acc < 100 ? 'accuracy-medium' : 'accuracy-low';
+        const accLabel = acc < 30 ? '🎯 High' : acc < 100 ? '⚡ Medium' : '⚠️ Low';
+        document.getElementById('dispAcc').innerHTML =
+            `<span class="accuracy-indicator ${accClass}">${accLabel} (±${Math.round(acc)}m)</span>`;
+        document.getElementById('dispDist').innerHTML =
+            `<span style="color:var(--pdrm-red);font-weight:700;">❌ ${geoCheck.distance}m (outside ${ALLOWED_RADIUS_M}m limit)</span>`;
+        document.getElementById('gpsMapLink').href = mapsUrl;
+
+        // Show rejection overlay
+        document.getElementById('rejectDistanceValue').textContent = `${geoCheck.distance} metres away`;
+        document.getElementById('geoRejectOverlay').classList.add('active');
+
+        // Reverse geocode for info only
+        fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`)
+            .then(r => r.json())
+            .then(data => {
+                document.getElementById('dispAddr').textContent = data.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+            }).catch(() => {
+                document.getElementById('dispAddr').textContent = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+            });
+
+        return; // ← STOP. No data saved. Form stays locked.
+    }
+
+    // ── WITHIN ALLOWED RADIUS — proceed ──
+    currentGpsData = {
+        lat, lng, accuracy: acc,
+        address: 'Fetching address...',
+        mapsUrl, timestamp,
+        distanceToIPKNS: geoCheck.distance
+    };
+    locationGranted = true;
+
+    const box = document.getElementById('gpsInfoBox');
+    box.style.borderColor = '';
+    box.style.background  = '';
+    setBanner('granted','✅','GPS LOCATION VERIFIED — WITHIN IPKNS PREMISES',
+        `You are within ${ALLOWED_RADIUS_M}m of IPKNS (${geoCheck.distance}m away). You may now submit your attendance.`);
+    setSubmitLocked(false, '✅ Submit Attendance');
+    document.getElementById('submitHint').style.color = 'var(--pdrm-green)';
+    document.getElementById('submitHint').textContent = '✅ GPS location verified and will be recorded with your attendance.';
+
+    box.classList.add('active');
+    document.getElementById('dispLat').textContent = lat.toFixed(6) + '°';
+    document.getElementById('dispLng').textContent = lng.toFixed(6) + '°';
+    const accClass = acc < 30 ? 'accuracy-high' : acc < 100 ? 'accuracy-medium' : 'accuracy-low';
+    const accLabel = acc < 30 ? '🎯 High' : acc < 100 ? '⚡ Medium' : '⚠️ Low';
+    document.getElementById('dispAcc').innerHTML =
+        `<span class="accuracy-indicator ${accClass}">${accLabel} (±${Math.round(acc)}m)</span>`;
+    document.getElementById('dispDist').innerHTML =
+        `<span style="color:var(--pdrm-green);font-weight:700;">✅ ${geoCheck.distance}m (within ${ALLOWED_RADIUS_M}m limit)</span>`;
+    document.getElementById('gpsMapLink').href = mapsUrl;
+
+    fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`)
+        .then(r => r.json())
+        .then(data => {
+            const addr = data.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+            currentGpsData.address = addr;
+            document.getElementById('dispAddr').textContent = addr;
+        })
+        .catch(() => {
+            currentGpsData.address = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+            document.getElementById('dispAddr').textContent = currentGpsData.address;
+        });
+}
+
+function onLocationError(error) {
+    let msg = '';
+    switch(error.code) {
+        case error.PERMISSION_DENIED:
+            showDeniedState(); return;
+        case error.POSITION_UNAVAILABLE:
+            msg = 'Please enable phone location services to continue attendance submission.'; break;
+        case error.TIMEOUT:
+            msg = 'GPS timed out. Please try again in an open area.'; break;
+        default:
+            msg = 'An unknown GPS error occurred. Please try again.';
+    }
+    setBanner('denied','⚠️','GPS ERROR', msg);
+    setSubmitLocked(true, '⚠️ GPS Error — Cannot Submit');
+    document.getElementById('submitHint').innerHTML =
+        `<span style="color:var(--pdrm-red)">${msg}</span><br>
+         <button onclick="startGpsCapture()" style="margin-top:8px;padding:8px 20px;background:var(--pdrm-gold);color:#000;border:none;border-radius:6px;font-family:Rajdhani,sans-serif;font-size:0.9rem;font-weight:700;cursor:pointer;">🔄 Retry GPS</button>`;
+}
+
+function showDeniedState() {
+    setBanner('denied','🚫','LOCATION ACCESS DENIED',
+        'Please enable phone location services to continue attendance submission. Go to browser settings → Site Settings → Location → Allow.');
+    setSubmitLocked(true, '⛔ Location Blocked — Cannot Submit');
+    document.getElementById('submitHint').innerHTML =
+        `<span style="color:var(--pdrm-red)">⚠️ Location is blocked. Enable it in your browser settings then <button onclick="initLocationCheck()" style="background:none;border:none;color:var(--pdrm-cyan);cursor:pointer;font-size:inherit;text-decoration:underline;">click here to retry</button>.</span>`;
+}
+
+function setBanner(state, icon, title, sub) {
+    const banner = document.getElementById('locBanner');
+    banner.className = `location-banner ${state}`;
+    banner.innerHTML = `<span class="location-banner-icon">${icon}</span><div class="location-banner-text"><div class="location-banner-title">${title}</div><div class="location-banner-sub">${sub}</div></div>`;
+}
+
+function setSubmitLocked(locked, label) {
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = locked;
+    btn.textContent = label;
+}
+
+function closeGeoReject() {
+    document.getElementById('geoRejectOverlay').classList.remove('active');
+}
+
+/* ================================================================
+   ATTENDANCE SUBMISSION
+================================================================ */
+document.getElementById('attendanceForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const name     = document.getElementById('staffName').value.trim();
+    const kp       = document.getElementById('staffKP').value.trim();
+    const category = document.getElementById('staffCategory').value;
+    const position = document.getElementById('staffPosition').value.trim();
+
+    if (!name || !kp || !category || !position) { alert('⚠️ Please fill in all fields!'); return; }
+
+    if (!locationGranted || !currentGpsData) {
+        alert('⛔ LOCATION ACCESS REQUIRED\n\nLocation access is required for attendance verification.\nJIPS policy requires attendance to be submitted only within IPK premises.\nSubmitting attendance from home or any unauthorized location is not allowed.');
+        showLocationModal();
+        return;
+    }
+
+    const now     = new Date();
+    const dateStr = now.toISOString().split('T')[0];
+    const timeStr = now.toLocaleTimeString('en-US', { hour12: false });
+
+    if (attendanceRecords.find(r => r.kp === kp && r.date === dateStr)) {
+        alert('⚠️ You have already recorded your attendance for today!\n\nOnly ONE submission is allowed per day.');
+        return;
+    }
+
+    pendingSubmitData = { name, kp, category, position, dateStr, timeStr };
+    showConfirmModal(name, kp, category, position, timeStr, dateStr);
+});
+
+function showConfirmModal(name, kp, category, position, timeStr, dateStr) {
+    const box = document.getElementById('confirmReviewBox');
+    const dist = currentGpsData ? currentGpsData.distanceToIPKNS : '—';
+    box.innerHTML = `
+        <div class="confirm-review-row"><span class="confirm-review-key">👤 Name</span><span class="confirm-review-val">${esc(name)}</span></div>
+        <div class="confirm-review-row"><span class="confirm-review-key">🆔 KP No.</span><span class="confirm-review-val">${esc(kp)}</span></div>
+        <div class="confirm-review-row"><span class="confirm-review-key">🏷️ Category</span><span class="confirm-review-val">${esc(category)}</span></div>
+        <div class="confirm-review-row"><span class="confirm-review-key">💼 Position</span><span class="confirm-review-val">${esc(position)}</span></div>
+        <div class="confirm-review-row"><span class="confirm-review-key">📅 Date</span><span class="confirm-review-val">${dateStr}</span></div>
+        <div class="confirm-review-row"><span class="confirm-review-key">⏰ Time</span><span class="confirm-review-val">${timeStr}</span></div>
+        <div class="confirm-review-row"><span class="confirm-review-key">📍 GPS</span><span class="confirm-review-val" style="color:var(--pdrm-green);">✅ Verified (${dist}m from IPKNS)</span></div>
+        <div class="confirm-review-row"><span class="confirm-review-key">🏢 Status</span><span class="confirm-review-val" style="color:var(--pdrm-green);">Inside IPK ✅</span></div>
+    `;
+    document.getElementById('confirmSubmitModal').classList.add('active');
+}
+
+function closeConfirmModal() {
+    document.getElementById('confirmSubmitModal').classList.remove('active');
+    pendingSubmitData = null;
+}
+
+async function proceedSubmit() {
+    document.getElementById('confirmSubmitModal').classList.remove('active');
+    if (!pendingSubmitData) return;
+
+    const { name, kp, category, position, dateStr, timeStr } = pendingSubmitData;
+    pendingSubmitData = null;
+
+    const btn = document.getElementById('submitBtn');
+    btn.textContent = '⏳ Saving...';
+    btn.disabled = true;
+
+    try {
+        const deviceInfo = getDeviceInfo();
+        const geoCheck   = isWithinIPKNS(currentGpsData.lat, currentGpsData.lng);
+
+        const record = {
+            name, kp, category, position,
+            date: dateStr, time: timeStr,
+            status: 'Present',
+            ipkStatus: geoCheck.within ? 'Inside IPK' : 'Rejected',
+            gps: {
+                lat:             currentGpsData.lat,
+                lng:             currentGpsData.lng,
+                accuracy:        Math.round(currentGpsData.accuracy),
+                address:         currentGpsData.address || '',
+                mapsUrl:         currentGpsData.mapsUrl,
+                capturedAt:      currentGpsData.timestamp,
+                distanceToIPKNS: geoCheck.distance
+            },
+            device: deviceInfo
+        };
+
+        await attendanceRef.push(record);
+
+        if (!masterStaffList.find(s => s.kp === kp)) {
+            await staffRef.push({ name, kp, category, position });
+        }
+
+        document.getElementById('successDetails').innerHTML =
+            `Attendance recorded successfully. Thank you for your cooperation.<br>
+             You may now turn off your phone location services.<br><br>
+             <strong>${esc(name)}</strong><br>KP: ${esc(kp)}<br>Position: ${esc(position)}<br>
+             Time: ${timeStr}<br>Date: ${dateStr}<br>📍 Location Recorded`;
+
+        const sm = document.getElementById('successMessage');
+        sm.classList.add('active');
+
+        const locOff = document.getElementById('locationOffNotice');
+        locOff.style.display = 'block';
+
+        document.getElementById('attendanceForm').reset();
+        currentGpsData = null;
+        locationGranted = false;
+        document.getElementById('gpsInfoBox').classList.remove('active');
+        setBanner('checking','📡','RESETTING...','Please wait...');
+        setSubmitLocked(true, '🔒 Waiting for GPS...');
+        setTimeout(() => {
+            sm.classList.remove('active');
+            locOff.style.display = 'none';
+            initLocationCheck();
+        }, 6000);
+
+    } catch (err) {
+        alert('❌ Failed to save. Check your Firebase connection.\n' + err.message);
+        btn.textContent = '✅ Submit Attendance';
+        btn.disabled = false;
+    }
+}
+
+/* ======================== TAB SWITCHING ======================== */
+function switchTab(tabName, btn) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    document.getElementById('tab-' + tabName).classList.add('active');
+    if (tabName === 'calendar') renderCalendar();
+}
+
+/* ======================== STATS ======================== */
+function updateStats() {
+    const today = todayDateStr();
+    const p = attendanceRecords.filter(r => r.date === today).length;
+    document.getElementById('statTotal').textContent   = masterStaffList.length;
+    document.getElementById('statPresent').textContent = p;
+    document.getElementById('statAbsent').textContent  = Math.max(0, masterStaffList.length - p);
+}
+
+/* ======================== GPS BADGE HELPER ======================== */
+function gpsBadgeHtml(record) {
+    if (!record.gps || !record.gps.lat) {
+        return `<span class="gps-badge unverified">📍 No GPS</span>`;
+    }
+    return `<button class="gps-badge verified" onclick="showGpsPopup('${record.fbKey}')">📍 View Location</button>`;
+}
+
+function ipkStatusBadge(record) {
+    const s = record.ipkStatus || 'Inside IPK';
+    if (s === 'Rejected') {
+        return `<span class="status-badge status-outside">❌ Rejected</span>`;
+    }
+    return `<span class="status-badge status-inside">✅ Inside IPK</span>`;
+}
+
+/* ======================== GPS ADMIN POPUP ======================== */
+function showGpsPopup(fbKey) {
+    const r = attendanceRecords.find(x => x.fbKey === fbKey);
+    if (!r || !r.gps) return;
+    const g = r.gps;
+    const content = document.getElementById('gpsPopupContent');
+    const accClass = g.accuracy < 30 ? 'accuracy-high' : g.accuracy < 100 ? 'accuracy-medium' : 'accuracy-low';
+    const accLabel = g.accuracy < 30 ? '🎯 High' : g.accuracy < 100 ? '⚡ Medium' : '⚠️ Low';
+    const mapsUrl  = g.mapsUrl || `https://www.google.com/maps?q=${g.lat},${g.lng}`;
+    content.innerHTML = `
+        <div class="loc-popup-row"><span class="loc-popup-key">👤 Staff Name</span><span class="loc-popup-val">${esc(r.name)}</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">💼 Position</span><span class="loc-popup-val">${esc(r.position||'—')}</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">📅 Date</span><span class="loc-popup-val">${esc(r.date)}</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">⏰ Submit Time</span><span class="loc-popup-val">${esc(r.time)}</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">📍 Latitude</span><span class="loc-popup-val">${Number(g.lat).toFixed(6)}°</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">📍 Longitude</span><span class="loc-popup-val">${Number(g.lng).toFixed(6)}°</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">🎯 GPS Accuracy</span><span class="loc-popup-val"><span class="accuracy-indicator ${accClass}">${accLabel} (±${g.accuracy}m)</span></span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">📏 Distance to IPKNS</span><span class="loc-popup-val">${g.distanceToIPKNS !== undefined ? g.distanceToIPKNS + ' metres' : '—'}</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">🏢 IPK Status</span><span class="loc-popup-val">${r.ipkStatus || 'Inside IPK'}</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">🗺️ Address</span><span class="loc-popup-val" style="font-size:0.8rem;">${esc(g.address || 'Not available')}</span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">🗺️ Maps Link</span><span class="loc-popup-val" style="font-size:0.8rem;"><a href="${mapsUrl}" target="_blank" style="color:var(--pdrm-orange);">Open Google Maps ↗</a></span></div>
+        <div class="loc-popup-row"><span class="loc-popup-key">🕐 GPS Captured</span><span class="loc-popup-val" style="font-size:0.78rem;">${g.capturedAt ? new Date(g.capturedAt).toLocaleString() : '—'}</span></div>
+        ${r.device ? `<div class="loc-popup-row"><span class="loc-popup-key">📱 Device</span><span class="loc-popup-val" style="font-size:0.72rem;">${esc(r.device.userAgent||'').substring(0,60)}...</span></div>` : ''}
+    `;
+    document.getElementById('gpsPopupMapBtn').href = mapsUrl;
+    const mapEmbed  = document.getElementById('gpsMapEmbed');
+    const mapIframe = document.getElementById('gpsMapIframe');
+    if (g.lat && g.lng) {
+        mapIframe.src = `https://maps.google.com/maps?q=${g.lat},${g.lng}&z=17&output=embed`;
+        mapEmbed.style.display = 'block';
+    } else {
+        mapEmbed.style.display = 'none';
+    }
+    document.getElementById('gpsPopupOverlay').classList.add('active');
+}
+function closeGpsPopup() { document.getElementById('gpsPopupOverlay').classList.remove('active'); }
+
+/* ======================== TODAY TABLES ======================== */
+function renderTodayTables() {
+    const today  = todayDateStr();
+    const search = (document.getElementById('todaySearch').value||'').toLowerCase();
+    const filter = document.getElementById('todayFilter').value;
+    const todayRecords = attendanceRecords.filter(r => r.date === today);
+    const presentKPs   = todayRecords.map(r => r.kp);
+    const filtPres = todayRecords.filter(r =>
+        (!search || r.name.toLowerCase().includes(search) || r.kp.toLowerCase().includes(search)) && (!filter||r.category===filter));
+    const filtAbs = masterStaffList.filter(s =>
+        !presentKPs.includes(s.kp) &&
+        (!search || s.name.toLowerCase().includes(search) || s.kp.toLowerCase().includes(search)) && (!filter||s.category===filter));
+
+    const pb = document.getElementById('presentTableBody'), pe = document.getElementById('presentEmpty');
+    if (!filtPres.length) { pb.innerHTML=''; pe.classList.remove('hidden'); }
+    else {
+        pe.classList.add('hidden');
+        pb.innerHTML = filtPres.map((r,i) => `<tr>
+            <td>${i+1}</td><td>${esc(r.name)}</td><td>${esc(r.kp)}</td>
+            <td>${esc(r.category)}</td><td>${esc(r.position||'—')}</td><td>${esc(r.time)}</td>
+            <td>${gpsBadgeHtml(r)}</td>
+            <td>${ipkStatusBadge(r)}</td>
+            <td class="action-btns">
+                <button onclick="editRecord('${r.fbKey}')" class="btn-icon btn-edit">✏️</button>
+                <button onclick="promptDeleteRecord('${r.fbKey}')" class="btn-icon btn-delete">🗑️</button>
+            </td></tr>`).join('');
+    }
+
+    const ab = document.getElementById('absentTableBody'), ae = document.getElementById('absentEmpty');
+    if (!filtAbs.length) { ab.innerHTML=''; ae.classList.remove('hidden'); }
+    else {
+        ae.classList.add('hidden');
+        ab.innerHTML = filtAbs.map((s,i) => `<tr>
+            <td>${i+1}</td><td>${esc(s.name)}</td><td>${esc(s.kp)}</td>
+            <td>${esc(s.category)}</td><td>${esc(s.position||'—')}</td>
+            <td><span class="status-badge status-absent">Not Present</span></td>
+            <td class="action-btns">
+                <button onclick="editStaff('${s.fbKey}')" class="btn-icon btn-edit">✏️</button>
+                <button onclick="promptDeleteStaff('${s.fbKey}')" class="btn-icon btn-delete">🗑️</button>
+            </td></tr>`).join('');
+    }
+    updateStats();
+}
+
+/* ======================== CALENDAR ======================== */
+function renderCalendar() {
+    const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    document.getElementById('calendarTitle').textContent = `${MONTHS[calMonth]} ${calYear}`;
+    const today = todayDateStr();
+    const datesWithRecords = new Set(attendanceRecords.map(r => r.date));
+    let html='';
+    DAYS.forEach(d => { html+=`<div class="calendar-day-header">${d}</div>`; });
+    const firstDay = new Date(calYear,calMonth,1).getDay();
+    const daysInMonth = new Date(calYear,calMonth+1,0).getDate();
+    for(let i=0;i<firstDay;i++) html+=`<div class="calendar-day empty"></div>`;
+    for(let d=1;d<=daysInMonth;d++){
+        const ds=`${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+        const has=datesWithRecords.has(ds);
+        let cls='calendar-day '+(has?'has-record':'no-record');
+        if(ds===today) cls+=' today';
+        if(ds===selectedDate) cls+=' selected';
+        html+=`<div class="${cls}" ${has?`onclick="selectCalendarDate('${ds}')"`:''}>${d}</div>`;
+    }
+    document.getElementById('calendarGrid').innerHTML=html;
+}
+function calendarPrev(){ calMonth--; if(calMonth<0){calMonth=11;calYear--;} renderCalendar(); }
+function calendarNext(){ calMonth++; if(calMonth>11){calMonth=0;calYear++;} renderCalendar(); }
+function selectCalendarDate(ds){
+    selectedDate=ds; renderCalendar(); renderRecordPanel();
+    document.getElementById('recordPanel').classList.add('active');
+    setTimeout(()=>document.getElementById('recordPanel').scrollIntoView({behavior:'smooth',block:'start'}),100);
+}
+
+/* ======================== RECORD PANEL (calendar) ======================== */
+function renderRecordPanel() {
+    if (!selectedDate) return;
+    const search=(document.getElementById('calSearch').value||'').toLowerCase();
+    const filter=document.getElementById('calFilter').value;
+    const [y,m,d]=selectedDate.split('-');
+    document.getElementById('recordPanelTitle').textContent=`📋 Attendance Report — ${d}/${m}/${y}`;
+    const dayRecs=attendanceRecords.filter(r=>r.date===selectedDate);
+    const presentKPs=dayRecs.map(r=>r.kp);
+    const filtPres=dayRecs.filter(r=>(!search||r.name.toLowerCase().includes(search)||r.kp.toLowerCase().includes(search))&&(!filter||r.category===filter));
+    const filtAbs=masterStaffList.filter(s=>!presentKPs.includes(s.kp)&&(!search||s.name.toLowerCase().includes(search)||s.kp.toLowerCase().includes(search))&&(!filter||s.category===filter));
+
+    const cpb=document.getElementById('calPresentBody'), cpe=document.getElementById('calPresentEmpty');
+    if(!filtPres.length){cpb.innerHTML='';cpe.classList.remove('hidden');}
+    else{cpe.classList.add('hidden');cpb.innerHTML=filtPres.map((r,i)=>`<tr>
+        <td>${i+1}</td><td>${esc(r.name)}</td><td>${esc(r.kp)}</td><td>${esc(r.category)}</td>
+        <td>${esc(r.position||'—')}</td><td>${esc(r.time)}</td>
+        <td>${gpsBadgeHtml(r)}</td><td>${ipkStatusBadge(r)}</td></tr>`).join('');}
+
+    const cab=document.getElementById('calAbsentBody'), cae=document.getElementById('calAbsentEmpty');
+    if(!filtAbs.length){cab.innerHTML='';cae.classList.remove('hidden');}
+    else{cae.classList.add('hidden');cab.innerHTML=filtAbs.map((s,i)=>`<tr>
+        <td>${i+1}</td><td>${esc(s.name)}</td><td>${esc(s.kp)}</td>
+        <td>${esc(s.category)}</td><td>${esc(s.position||'—')}</td></tr>`).join('');}
+}
+
+/* ======================== DIRECTORY ======================== */
+function renderDirectory() {
+    const search=(document.getElementById('dirSearch').value||'').toLowerCase();
+    const filter=document.getElementById('dirFilter').value;
+    const filtered=masterStaffList.filter(s=>(!search||s.name.toLowerCase().includes(search)||s.kp.toLowerCase().includes(search))&&(!filter||s.category===filter));
+    const tb=document.getElementById('directoryTableBody');
+    if(!filtered.length){tb.innerHTML=`<tr><td colspan="6" style="text-align:center;color:var(--pdrm-silver);padding:30px;">No staff found.</td></tr>`;return;}
+    tb.innerHTML=filtered.map((s,i)=>`<tr>
+        <td>${i+1}</td><td>${esc(s.name)}</td><td>${esc(s.kp)}</td>
+        <td>${esc(s.category)}</td><td>${esc(s.position||'—')}</td>
+        <td class="action-btns">
+            <button onclick="editStaff('${s.fbKey}')" class="btn-icon btn-edit">✏️ Edit</button>
+            <button onclick="promptDeleteStaff('${s.fbKey}')" class="btn-icon btn-delete">🗑️ Delete</button>
+        </td></tr>`).join('');
+}
+
+/* ======================== HISTORY ======================== */
+function renderHistory() {
+    const search=(document.getElementById('histSearch').value||'').toLowerCase();
+    const filter=document.getElementById('histFilter').value;
+    const filtered=[...attendanceRecords]
+        .filter(r=>(!search||r.name.toLowerCase().includes(search)||r.kp.toLowerCase().includes(search))&&(!filter||r.category===filter))
+        .sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
+    const tb=document.getElementById('historyTableBody'), he=document.getElementById('histEmpty');
+    if(!filtered.length){tb.innerHTML='';he.classList.remove('hidden');return;}
+    he.classList.add('hidden');
+    tb.innerHTML=filtered.map((r,i)=>`<tr>
+        <td>${i+1}</td><td>${esc(r.name)}</td><td>${esc(r.kp)}</td>
+        <td>${esc(r.category)}</td><td>${esc(r.position||'—')}</td>
+        <td>${esc(r.date)}</td><td>${esc(r.time)}</td>
+        <td><span class="status-badge status-present">${esc(r.status)}</span></td>
+        <td>${ipkStatusBadge(r)}</td>
+        <td>${gpsBadgeHtml(r)}</td>
+        <td class="action-btns">
+            <button onclick="editRecord('${r.fbKey}')" class="btn-icon btn-edit">✏️</button>
+            <button onclick="promptDeleteRecord('${r.fbKey}')" class="btn-icon btn-delete">🗑️</button>
+        </td></tr>`).join('');
+}
+
+/* ======================== REFRESH ALL ======================== */
+function refreshAllViews() {
+    updateStats(); renderTodayTables(); renderCalendar(); renderDirectory(); renderHistory();
+    if (selectedDate) renderRecordPanel();
+}
+
+/* ================================================================
+   EDIT ATTENDANCE
+================================================================ */
+function editRecord(fbKey) {
+    const r=attendanceRecords.find(x=>x.fbKey===fbKey); if(!r) return;
+    document.getElementById('editFirebaseKey').value=fbKey;
+    document.getElementById('editName').value=r.name;
+    document.getElementById('editKP').value=r.kp;
+    document.getElementById('editCategory').value=r.category;
+    document.getElementById('editPosition').value=r.position||'';
+    document.getElementById('editDate').value=r.date;
+    document.getElementById('editTime').value=r.time;
+    openModal('editModal');
+}
+document.getElementById('editForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const fbKey=document.getElementById('editFirebaseKey').value;
+    try {
+        await attendanceRef.child(fbKey).update({
+            name:document.getElementById('editName').value,
+            kp:document.getElementById('editKP').value,
+            category:document.getElementById('editCategory').value,
+            position:document.getElementById('editPosition').value,
+            date:document.getElementById('editDate').value,
+            time:document.getElementById('editTime').value
+        });
+        closeModal('editModal');
+    } catch(err){alert('❌ Update failed: '+err.message);}
+});
+
+/* ================================================================
+   EDIT STAFF
+================================================================ */
+function editStaff(fbKey) {
+    const s=masterStaffList.find(x=>x.fbKey===fbKey); if(!s) return;
+    document.getElementById('editStaffFirebaseKey').value=fbKey;
+    document.getElementById('editStaffName').value=s.name;
+    document.getElementById('editStaffKP').value=s.kp;
+    document.getElementById('editStaffCategory').value=s.category;
+    document.getElementById('editStaffPosition').value=s.position||'';
+    openModal('editStaffModal');
+}
+document.getElementById('editStaffForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const fbKey=document.getElementById('editStaffFirebaseKey').value;
+    const oldKP=masterStaffList.find(x=>x.fbKey===fbKey)?.kp;
+    const newName=document.getElementById('editStaffName').value;
+    const newKP=document.getElementById('editStaffKP').value;
+    const newCat=document.getElementById('editStaffCategory').value;
+    const newPos=document.getElementById('editStaffPosition').value;
+    try {
+        await staffRef.child(fbKey).update({name:newName,kp:newKP,category:newCat,position:newPos});
+        const updates={};
+        attendanceRecords.forEach(r=>{
+            if(r.kp===oldKP){
+                updates[`jips/attendance/${r.fbKey}/name`]=newName;
+                updates[`jips/attendance/${r.fbKey}/kp`]=newKP;
+                updates[`jips/attendance/${r.fbKey}/category`]=newCat;
+                updates[`jips/attendance/${r.fbKey}/position`]=newPos;
+            }
+        });
+        if(Object.keys(updates).length) await db.ref().update(updates);
+        closeModal('editStaffModal');
+    } catch(err){alert('❌ Update failed: '+err.message);}
+});
+
+/* ================================================================
+   ADD STAFF
+================================================================ */
+function openAddStaffModal(){ document.getElementById('addStaffForm').reset(); openModal('addStaffModal'); }
+document.getElementById('addStaffForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const name=document.getElementById('addStaffName').value.trim();
+    const kp=document.getElementById('addStaffKP').value.trim();
+    const cat=document.getElementById('addStaffCategory').value;
+    const pos=document.getElementById('addStaffPosition').value.trim();
+    if(masterStaffList.find(s=>s.kp===kp)){alert('⚠️ KP number already exists!');return;}
+    try{await staffRef.push({name,kp,category:cat,position:pos});closeModal('addStaffModal');}
+    catch(err){alert('❌ Failed: '+err.message);}
+});
+
+/* ================================================================
+   DELETE ATTENDANCE
+================================================================ */
+function promptDeleteRecord(fbKey){ deleteAttendanceFbKey=fbKey; openModal('deleteModal'); }
+async function confirmDelete() {
+    if(deleteAttendanceFbKey){try{await attendanceRef.child(deleteAttendanceFbKey).remove();}catch(e){}deleteAttendanceFbKey=null;}
+    closeModal('deleteModal');
+}
+
+/* ================================================================
+   DELETE STAFF
+================================================================ */
+function promptDeleteStaff(fbKey){ deleteStaffFbKey=fbKey; openModal('deleteStaffModal'); }
+async function confirmDeleteStaff() {
+    if(deleteStaffFbKey){
+        const staff=masterStaffList.find(x=>x.fbKey===deleteStaffFbKey);
+        try{
+            await staffRef.child(deleteStaffFbKey).remove();
+            if(staff){const d={};attendanceRecords.forEach(r=>{if(r.kp===staff.kp)d[r.fbKey]=null;});if(Object.keys(d).length)await attendanceRef.update(d);}
+        }catch(e){}
+        deleteStaffFbKey=null;
+    }
+    closeModal('deleteStaffModal');
+}
+
+/* ======================== MODAL HELPERS ======================== */
+function openModal(id){ document.getElementById(id).classList.add('active'); }
+function closeModal(id){ document.getElementById(id).classList.remove('active'); }
+window.addEventListener('click', e=>{
+    if(e.target.classList.contains('modal-overlay')) e.target.classList.remove('active');
+    if(e.target.id==='gpsPopupOverlay') closeGpsPopup();
+    if(e.target.id==='locationPermModal') closeLocModal();
+    if(e.target.id==='geoRejectOverlay') closeGeoReject();
+});
+
+/* ================================================================
+   EXPORT FUNCTIONS
+================================================================ */
+function exportTodayPDF()     { exportPDFForDate(todayDateStr()); }
+function exportSelectedPDF()  { if(!selectedDate){alert('Select a date first.');return;} exportPDFForDate(selectedDate); }
+function exportTodayExcel()   { exportExcelForDate(todayDateStr()); }
+function exportSelectedExcel(){ if(!selectedDate){alert('Select a date first.');return;} exportExcelForDate(selectedDate); }
+
+function exportPDFForDate(dateStr) {
+    const {jsPDF}=window.jspdf;
+    const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+    const [y,m,d]=dateStr.split('-'), disp=`${d}/${m}/${y}`;
+    const dayRecs=attendanceRecords.filter(r=>r.date===dateStr);
+    const absentStaff=masterStaffList.filter(s=>!dayRecs.map(r=>r.kp).includes(s.kp));
+    addPDFHeader(doc,'IPK JIPS Attendance Record',disp);
+    let y2=55;
+    doc.setFontSize(11);doc.setTextColor(0,180,80);doc.text('PRESENT STAFF',14,y2);y2+=4;
+    if(dayRecs.length){
+        doc.autoTable({startY:y2,
+            head:[['#','Name','KP No.','Category','Position','Time','GPS Coordinates','IPK Status']],
+            body:dayRecs.map((r,i)=>[i+1,r.name,r.kp,r.category,r.position||'—',r.time,
+                r.gps?`${Number(r.gps.lat).toFixed(5)}, ${Number(r.gps.lng).toFixed(5)}`:'No GPS',
+                r.ipkStatus||'Inside IPK']),
+            styles:{fontSize:8,cellPadding:3},
+            headStyles:{fillColor:[0,100,50],textColor:[255,255,255]},
+            alternateRowStyles:{fillColor:[235,255,245]},theme:'grid'});
+        y2=doc.lastAutoTable.finalY+12;
+    } else {doc.setFontSize(9);doc.setTextColor(120);doc.text('No attendance recorded.',14,y2+8);y2+=18;}
+    doc.setFontSize(11);doc.setTextColor(200,0,40);doc.text('ABSENT STAFF',14,y2);y2+=4;
+    if(absentStaff.length){
+        doc.autoTable({startY:y2,
+            head:[['#','Name','KP No.','Category','Position']],
+            body:absentStaff.map((s,i)=>[i+1,s.name,s.kp,s.category,s.position||'—']),
+            styles:{fontSize:9,cellPadding:3},
+            headStyles:{fillColor:[150,0,30],textColor:[255,255,255]},
+            alternateRowStyles:{fillColor:[255,240,242]},theme:'grid'});
+    } else {doc.setFontSize(9);doc.setTextColor(120);doc.text('All staff present.',14,y2+8);}
+    addPDFFooter(doc); doc.save(`JIPS_Attendance_${dateStr}.pdf`);
+}
+
+function exportAllPDF() {
+    const {jsPDF}=window.jspdf;
+    const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+    addPDFHeader(doc,'Complete Attendance History','All Records');
+    const rows=[...attendanceRecords].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).map((r,i)=>[
+        i+1,r.name,r.kp,r.category,r.position||'—',r.date,r.time,r.status,r.ipkStatus||'Inside IPK',
+        r.gps?`${Number(r.gps.lat).toFixed(5)}, ${Number(r.gps.lng).toFixed(5)}`:'No GPS'
+    ]);
+    doc.autoTable({startY:55,
+        head:[['#','Name','KP No.','Category','Position','Date','Time','Status','IPK Status','GPS Coordinates']],
+        body:rows,
+        styles:{fontSize:7,cellPadding:2.5},
+        headStyles:{fillColor:[0,31,63],textColor:[0,212,255]},
+        alternateRowStyles:{fillColor:[240,245,255]},theme:'grid'});
+    addPDFFooter(doc); doc.save('JIPS_All_Attendance.pdf');
+}
+
+function addPDFHeader(doc,title,sub){
+    doc.setFillColor(0,31,63);doc.rect(0,0,doc.internal.pageSize.width,45,'F');
+    doc.setFontSize(16);doc.setTextColor(0,212,255);doc.setFont('helvetica','bold');
+    doc.text('ROYAL MALAYSIA POLICE (PDRM)',doc.internal.pageSize.width/2,14,{align:'center'});
+    doc.setFontSize(13);doc.setTextColor(255,255,255);
+    doc.text('IPK JIPS — JABATAN INTEGRITI & PIAWAIAN',doc.internal.pageSize.width/2,22,{align:'center'});
+    doc.setFontSize(11);doc.setTextColor(255,215,0);doc.text(title,doc.internal.pageSize.width/2,30,{align:'center'});
+    doc.setFontSize(10);doc.setTextColor(192,192,192);
+    doc.text(`Date: ${sub}   |   Generated: ${new Date().toLocaleString()}`,doc.internal.pageSize.width/2,39,{align:'center'});
+    doc.setDrawColor(0,212,255);doc.setLineWidth(0.5);doc.line(14,46,doc.internal.pageSize.width-14,46);
+    doc.setTextColor(0,0,0);
+}
+function addPDFFooter(doc){
+    const n=doc.internal.getNumberOfPages(), pw=doc.internal.pageSize.width;
+    for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(150);
+        doc.text(`Page ${i} of ${n}  |  JIPS Attendance System  |  PDRM  |  GPS Verified`,pw/2,doc.internal.pageSize.height-5,{align:'center'});}
+}
+
+function exportExcelForDate(dateStr){
+    const [y,m,d]=dateStr.split('-'), disp=`${d}/${m}/${y}`;
+    const dayRecs=attendanceRecords.filter(r=>r.date===dateStr);
+    const absentStaff=masterStaffList.filter(s=>!dayRecs.map(r=>r.kp).includes(s.kp));
+    const wb=XLSX.utils.book_new();
+    const ws1=XLSX.utils.aoa_to_sheet([
+        ['IPK JIPS — JABATAN INTEGRITI & PIAWAIAN'],[`Attendance Date: ${disp}`],['Generated:',new Date().toLocaleString()],[],
+        ['PRESENT STAFF'],
+        ['#','Full Name','KP Number','Category','Position','Date','Time','Status','IPK Status',
+         'GPS Latitude','GPS Longitude','GPS Accuracy (m)','Distance to IPKNS (m)','GPS Address','Google Maps Link','Device Platform','Screen Resolution'],
+        ...dayRecs.map((r,i)=>[i+1,r.name,r.kp,r.category,r.position||'',r.date,r.time,'Present',r.ipkStatus||'Inside IPK',
+            r.gps?r.gps.lat:'',r.gps?r.gps.lng:'',r.gps?r.gps.accuracy:'',
+            r.gps?r.gps.distanceToIPKNS:'',
+            r.gps?r.gps.address:'',r.gps?r.gps.mapsUrl:'',
+            r.device?r.device.platform:'',r.device?r.device.screenRes:'']),
+        [],['ABSENT STAFF'],['#','Full Name','KP Number','Category','Position'],
+        ...absentStaff.map((s,i)=>[i+1,s.name,s.kp,s.category,s.position||''])
+    ]);
+    ws1['!cols']=[{wch:4},{wch:35},{wch:14},{wch:10},{wch:25},{wch:12},{wch:10},{wch:10},{wch:12},
+                  {wch:14},{wch:14},{wch:14},{wch:18},{wch:50},{wch:50},{wch:15},{wch:15}];
+    XLSX.utils.book_append_sheet(wb,ws1,`Attendance ${dateStr}`);
+    const ws2=XLSX.utils.aoa_to_sheet([
+        ['Summary'],['Total Staff',masterStaffList.length],['Present',dayRecs.length],['Absent',absentStaff.length],
+        ['Rate',dayRecs.length?(dayRecs.length/masterStaffList.length*100).toFixed(1)+'%':'0%'],
+        ['GPS Verified',dayRecs.filter(r=>r.gps&&r.gps.lat).length],
+        ['Inside IPK',dayRecs.filter(r=>r.ipkStatus!=='Rejected').length],
+        ['Rejected',dayRecs.filter(r=>r.ipkStatus==='Rejected').length]
+    ]);
+    XLSX.utils.book_append_sheet(wb,ws2,'Summary');
+    XLSX.writeFile(wb,`JIPS_Attendance_${dateStr}.xlsx`);
+}
+
+function exportAllExcel(){
+    const wb=XLSX.utils.book_new();
+    const sorted=[...attendanceRecords].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
+    const ws1=XLSX.utils.aoa_to_sheet([
+        ['IPK JIPS — JABATAN INTEGRITI & PIAWAIAN'],['Complete Attendance History'],['Generated:',new Date().toLocaleString()],[],
+        ['#','Full Name','KP Number','Category','Position','Date','Time','Status','IPK Status',
+         'GPS Latitude','GPS Longitude','GPS Accuracy (m)','Distance to IPKNS (m)','GPS Address','Google Maps Link','Device'],
+        ...sorted.map((r,i)=>[i+1,r.name,r.kp,r.category,r.position||'',r.date,r.time,r.status,r.ipkStatus||'Inside IPK',
+            r.gps?r.gps.lat:'',r.gps?r.gps.lng:'',r.gps?r.gps.accuracy:'',
+            r.gps?r.gps.distanceToIPKNS:'',
+            r.gps?r.gps.address:'',r.gps?r.gps.mapsUrl:'',
+            r.device?r.device.platform:''])
+    ]);
+    ws1['!cols']=[{wch:4},{wch:35},{wch:14},{wch:10},{wch:25},{wch:12},{wch:10},{wch:10},{wch:12},
+                  {wch:14},{wch:14},{wch:14},{wch:18},{wch:50},{wch:50},{wch:20}];
+    XLSX.utils.book_append_sheet(wb,ws1,'All Attendance');
+    const ws2=XLSX.utils.aoa_to_sheet([
+        ['#','Full Name','KP Number','Category','Position'],
+        ...masterStaffList.map((s,i)=>[i+1,s.name,s.kp,s.category,s.position||''])
+    ]);
+    XLSX.utils.book_append_sheet(wb,ws2,'Staff Directory');
+    XLSX.writeFile(wb,`JIPS_Complete_Records_${todayDateStr()}.xlsx`);
+}
+
+/* ======================== UTILITIES ======================== */
+function todayDateStr(){ return new Date().toISOString().split('T')[0]; }
+function esc(s){ if(typeof s!=='string')return s||''; return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+</script>
+</body>
+</html>
